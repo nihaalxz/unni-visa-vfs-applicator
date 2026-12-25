@@ -81,9 +81,14 @@
 
 	// Live remote browser state (Option A)
 	let ws: WebSocket | null = null;
-	let frameSrc = $state<string | null>(null);
-	let lastBlobUrl: string | null = null;
-	let previousBlobUrl: string | null = null;
+	let hasFrame = $state(false);
+	let pendingFrameBytes: ArrayBuffer | null = null;
+	let renderingFrame = false;
+	let pendingWheelX = 0;
+	let pendingWheelY = 0;
+	let pendingWheelDx = 0;
+	let pendingWheelDy = 0;
+	let wheelFlushTimer: ReturnType<typeof setTimeout> | null = null;
 	let lastMouseMoveAt = 0;
 	let lastMouseX = -1;
 	let lastMouseY = -1;
@@ -92,11 +97,12 @@
 	let externalRefInput = $state('');
 	let showCompleteBox = $state(false);
 	let viewportEl = $state<HTMLDivElement | null>(null);
-	let frameImgEl = $state<HTMLImageElement | null>(null);
+	let frameCanvasEl = $state<HTMLCanvasElement | null>(null);
+	let frameCtx: CanvasRenderingContext2D | null = null;
 	let wsConnected = $state(false);
 	let wideBrowser = $state(false);
-	let remoteWidth = $state(1600);
-	let remoteHeight = $state(1000);
+	let remoteWidth = $state(1100);
+	let remoteHeight = $state(720);
 	let browserMode = $state<BrowserMode>('EmbeddedBrowser');
 	let pendingModeSwitch = $state<BrowserMode | null>(null);
 	let selectedApplicantId = $state<number | null>(null);
@@ -351,7 +357,7 @@
 				await api.closeSession(draftId);
 			}
 			disconnectWebSocket();
-			frameSrc = null;
+			clearRemoteCanvas();
 			pendingModeSwitch = null;
 			browserMode = 'LocalBrowser';
 			saveBrowserModePreference(draft.id, draft.targetType, 'LocalBrowser');
@@ -365,7 +371,56 @@
 		}
 	}
 
+	function clearRemoteCanvas() {
+		pendingFrameBytes = null;
+		hasFrame = false;
+		if (frameCanvasEl) {
+			const ctx = frameCtx ?? frameCanvasEl.getContext('2d');
+			if (ctx) ctx.clearRect(0, 0, frameCanvasEl.width, frameCanvasEl.height);
+		}
+	}
+
+	async function renderPendingCanvasFrame() {
+		if (renderingFrame) return;
+		renderingFrame = true;
+		try {
+			while (pendingFrameBytes) {
+				const bytes = pendingFrameBytes;
+				pendingFrameBytes = null;
+				const canvas = frameCanvasEl;
+				if (!canvas) continue;
+				const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/jpeg' }));
+				try {
+					if (canvas.width !== bitmap.width || canvas.height !== bitmap.height) {
+						canvas.width = bitmap.width;
+						canvas.height = bitmap.height;
+					}
+					const ctx = frameCtx ?? (frameCtx = canvas.getContext('2d', { alpha: false }));
+					if (ctx) {
+						ctx.drawImage(bitmap, 0, 0);
+						if (!hasFrame) hasFrame = true;
+					}
+				} finally {
+					bitmap.close();
+				}
+			}
+		} catch {
+			// Ignore transient decode error on interrupted frames
+		} finally {
+			renderingFrame = false;
+			if (pendingFrameBytes) {
+				void renderPendingCanvasFrame();
+			}
+		}
+	}
+
 	function disconnectWebSocket() {
+		if (wheelFlushTimer) {
+			clearTimeout(wheelFlushTimer);
+			wheelFlushTimer = null;
+		}
+		pendingWheelDx = 0;
+		pendingWheelDy = 0;
 		if (ws) {
 			ws.close();
 			ws = null;
@@ -389,12 +444,8 @@
 
 		socket.onmessage = (event) => {
 			if (event.data instanceof ArrayBuffer) {
-				const blob = new Blob([event.data], { type: 'image/jpeg' });
-				const nextUrl = URL.createObjectURL(blob);
-				if (previousBlobUrl) URL.revokeObjectURL(previousBlobUrl);
-				previousBlobUrl = lastBlobUrl;
-				lastBlobUrl = nextUrl;
-				frameSrc = nextUrl;
+				pendingFrameBytes = event.data;
+				void renderPendingCanvasFrame();
 			} else if (typeof event.data === 'string') {
 				try {
 					const payload = JSON.parse(event.data);
@@ -435,7 +486,7 @@
 	}
 
 	function mapCoords(clientX: number, clientY: number) {
-		const target = frameImgEl ?? viewportEl;
+		const target = (hasFrame ? frameCanvasEl : null) ?? viewportEl;
 		if (!target) return { x: 0, y: 0 };
 		const rect = target.getBoundingClientRect();
 		if (rect.width <= 0 || rect.height <= 0) return { x: 0, y: 0 };
@@ -471,7 +522,22 @@
 
 	function handleWheel(e: WheelEvent) {
 		e.preventDefault();
-		sendWs({ type: 'wheel', deltaX: e.deltaX, deltaY: e.deltaY });
+		const { x, y } = mapCoords(e.clientX, e.clientY);
+		pendingWheelX = x;
+		pendingWheelY = y;
+		pendingWheelDx += e.deltaX;
+		pendingWheelDy += e.deltaY;
+		if (wheelFlushTimer) return;
+		wheelFlushTimer = setTimeout(() => {
+			wheelFlushTimer = null;
+			const dx = pendingWheelDx;
+			const dy = pendingWheelDy;
+			pendingWheelDx = 0;
+			pendingWheelDy = 0;
+			if (dx !== 0 || dy !== 0) {
+				sendWs({ type: 'wheel', x: pendingWheelX, y: pendingWheelY, deltaX: dx, deltaY: dy });
+			}
+		}, 45);
 	}
 
 	function handleKeyDown(e: KeyboardEvent) {
@@ -669,7 +735,7 @@
 		try {
 			await api.closeSession(draftId);
 			disconnectWebSocket();
-			frameSrc = null;
+			clearRemoteCanvas();
 			const refreshed = await api.getDraft(draftId);
 			syncFormState(refreshed);
 		} catch (err) {
@@ -742,14 +808,7 @@
 
 	onDestroy(() => {
 		disconnectWebSocket();
-		if (previousBlobUrl) {
-			URL.revokeObjectURL(previousBlobUrl);
-			previousBlobUrl = null;
-		}
-		if (lastBlobUrl) {
-			URL.revokeObjectURL(lastBlobUrl);
-			lastBlobUrl = null;
-		}
+		clearRemoteCanvas();
 	});
 </script>
 
@@ -1301,17 +1360,15 @@
 						onmouseup={handleMouseUp}
 						onwheel={handleWheel}
 						onkeydown={handleKeyDown}
-						style={frameSrc || wsConnected ? `aspect-ratio: ${remoteWidth} / ${remoteHeight};` : 'min-height: 360px;'}
+						style={hasFrame || wsConnected ? `aspect-ratio: ${remoteWidth} / ${remoteHeight};` : 'min-height: 360px;'}
 						class="relative w-full mx-auto bg-slate-950 overflow-hidden focus:outline-none focus:ring-2 focus:ring-inset focus:ring-sky-500 select-none flex items-center justify-center"
 					>
-						{#if frameSrc}
-							<img
-								bind:this={frameImgEl}
-								src={frameSrc}
-								alt="Live remote browser frame"
-								draggable="false"
-								class="w-full h-full object-contain pointer-events-none"
-							/>
+						<canvas
+							bind:this={frameCanvasEl}
+							aria-label="Live remote browser screen"
+							class="{hasFrame ? 'block' : 'hidden'} w-full h-full object-contain pointer-events-none"
+						></canvas>
+						{#if hasFrame}
 							{#if openSelect}
 								<!-- svelte-ignore a11y_no_static_element_interactions -->
 								<div

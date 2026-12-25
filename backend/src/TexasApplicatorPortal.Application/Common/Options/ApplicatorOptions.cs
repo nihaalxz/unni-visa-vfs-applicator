@@ -21,9 +21,9 @@ public sealed class BrowserSessionOptions
     public const string SectionName = "ApplicatorBrowser";
     public bool Headless { get; set; } = true;
     public string? ExecutablePath { get; set; }
-    public int ScreencastQuality { get; set; } = 72;
-    public int ViewportWidth { get; set; } = 1280;
-    public int ViewportHeight { get; set; } = 800;
+    public int ScreencastQuality { get; set; } = 60;
+    public int ViewportWidth { get; set; } = 1100;
+    public int ViewportHeight { get; set; } = 720;
     public float DeviceScaleFactor { get; set; } = 1.0f;
     public int IdleTimeoutMinutes { get; set; } = 30;
     public string BahrainVisaEntryUrl { get; set; } = "https://www.evisa.gov.bh/VISA/visaInput?nav=A0S&A0S=a";

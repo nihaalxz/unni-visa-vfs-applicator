@@ -585,8 +585,6 @@ public sealed class ApplicatorBrowserSessionService : IApplicatorBrowserSessionS
         private readonly BrowserSessionOptions _options;
         private readonly ILogger _logger;
         private byte[]? _lastFrame;
-        private float _lastMouseDownX = float.NaN;
-        private float _lastMouseDownY = float.NaN;
         private IElementHandle? _activeSelectHandle;
         private IFrame? _activeSelectFrame;
         private byte[]? _latestDownloadBytes;
@@ -867,18 +865,27 @@ public sealed class ApplicatorBrowserSessionService : IApplicatorBrowserSessionS
                     switch (type)
                     {
                         case "mousemove":
-                            await Page.Mouse.MoveAsync(root.GetProperty("x").GetSingle(), root.GetProperty("y").GetSingle());
+                            await Cdp.SendAsync("Input.dispatchMouseEvent", new Dictionary<string, object>
+                            {
+                                ["type"] = "mouseMoved",
+                                ["x"] = (double)root.GetProperty("x").GetSingle(),
+                                ["y"] = (double)root.GetProperty("y").GetSingle()
+                            });
                             break;
 
                         case "mousedown":
                         {
                             var x = root.GetProperty("x").GetSingle();
                             var y = root.GetProperty("y").GetSingle();
-                            var button = ParseMouseButton(root);
-                            _lastMouseDownX = x;
-                            _lastMouseDownY = y;
-                            await Page.Mouse.MoveAsync(x, y);
-                            await Page.Mouse.DownAsync(new MouseDownOptions { Button = button });
+                            var button = ParseCdpMouseButton(root);
+                            await Cdp.SendAsync("Input.dispatchMouseEvent", new Dictionary<string, object>
+                            {
+                                ["type"] = "mousePressed",
+                                ["x"] = (double)x,
+                                ["y"] = (double)y,
+                                ["button"] = button,
+                                ["clickCount"] = 1
+                            });
                             break;
                         }
 
@@ -886,13 +893,16 @@ public sealed class ApplicatorBrowserSessionService : IApplicatorBrowserSessionS
                         {
                             var x = root.GetProperty("x").GetSingle();
                             var y = root.GetProperty("y").GetSingle();
-                            var button = ParseMouseButton(root);
-                            if (float.IsNaN(_lastMouseDownX) || Math.Abs(_lastMouseDownX - x) > 1f || Math.Abs(_lastMouseDownY - y) > 1f)
-                                await Page.Mouse.MoveAsync(x, y);
-                            _lastMouseDownX = float.NaN;
-                            _lastMouseDownY = float.NaN;
-                            await Page.Mouse.UpAsync(new MouseUpOptions { Button = button });
-                            if (button == MouseButton.Left)
+                            var button = ParseCdpMouseButton(root);
+                            await Cdp.SendAsync("Input.dispatchMouseEvent", new Dictionary<string, object>
+                            {
+                                ["type"] = "mouseReleased",
+                                ["x"] = (double)x,
+                                ["y"] = (double)y,
+                                ["button"] = button,
+                                ["clickCount"] = 1
+                            });
+                            if (button == "left")
                             {
                                 await TryEmitSelectMenuAsync(x, y);
                             }
@@ -908,10 +918,21 @@ public sealed class ApplicatorBrowserSessionService : IApplicatorBrowserSessionS
                         }
 
                         case "wheel":
-                            await Page.Mouse.WheelAsync(
-                                root.TryGetProperty("deltaX", out var dx) ? dx.GetSingle() : 0,
-                                root.TryGetProperty("deltaY", out var dy) ? dy.GetSingle() : 0);
+                        {
+                            var wx = root.TryGetProperty("x", out var xEl) ? xEl.GetSingle() : _options.ViewportWidth / 2f;
+                            var wy = root.TryGetProperty("y", out var yEl) ? yEl.GetSingle() : _options.ViewportHeight / 2f;
+                            var dx = root.TryGetProperty("deltaX", out var dxEl) ? dxEl.GetSingle() : 0f;
+                            var dy = root.TryGetProperty("deltaY", out var dyEl) ? dyEl.GetSingle() : 0f;
+                            await Cdp.SendAsync("Input.dispatchMouseEvent", new Dictionary<string, object>
+                            {
+                                ["type"] = "mouseWheel",
+                                ["x"] = (double)wx,
+                                ["y"] = (double)wy,
+                                ["deltaX"] = (double)dx,
+                                ["deltaY"] = (double)dy
+                            });
                             break;
+                        }
 
                         case "press":
                             if (root.TryGetProperty("key", out var kp) && kp.GetString() is string keyPress && !string.IsNullOrEmpty(keyPress))
@@ -930,7 +951,7 @@ public sealed class ApplicatorBrowserSessionService : IApplicatorBrowserSessionS
 
                         case "type":
                             if (root.TryGetProperty("text", out var txt) && txt.GetString() is string text && !string.IsNullOrEmpty(text))
-                                await Page.Keyboard.InsertTextAsync(text);
+                                await Cdp.SendAsync("Input.insertText", new Dictionary<string, object> { ["text"] = text });
                             break;
 
                         case "navigate":
@@ -1149,15 +1170,15 @@ public sealed class ApplicatorBrowserSessionService : IApplicatorBrowserSessionS
             }
         }
 
-        private static MouseButton ParseMouseButton(JsonElement root)
+        private static string ParseCdpMouseButton(JsonElement root)
         {
             if (!root.TryGetProperty("button", out var btn))
-                return MouseButton.Left;
+                return "left";
             return btn.GetInt32() switch
             {
-                1 => MouseButton.Middle,
-                2 => MouseButton.Right,
-                _ => MouseButton.Left
+                1 => "middle",
+                2 => "right",
+                _ => "left"
             };
         }
 
