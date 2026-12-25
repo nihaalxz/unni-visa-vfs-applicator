@@ -12,12 +12,20 @@ RUN dotnet restore src/TexasApplicatorPortal.Api/TexasApplicatorPortal.Api.cspro
 COPY . .
 RUN dotnet publish src/TexasApplicatorPortal.Api/TexasApplicatorPortal.Api.csproj -c Release -o /app/publish /p:UseAppHost=false
 
-# Playwright runtime with Chromium pre-installed
-FROM mcr.microsoft.com/playwright/dotnet:v1.52.0-noble AS runtime
+# .NET 9 ASP.NET Core runtime + Playwright Chromium + curl for Coolify healthcheck
+FROM mcr.microsoft.com/dotnet/aspnet:9.0 AS runtime
 WORKDIR /app
+
+ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
 COPY --from=build /app/publish .
+RUN apt-get update && apt-get install -y --no-install-recommends curl \
+    && dotnet exec --runtimeconfig /app/TexasApplicatorPortal.Api.runtimeconfig.json --depsfile /app/TexasApplicatorPortal.Api.deps.json /app/Microsoft.Playwright.dll install chromium --with-deps \
+    && rm -rf /var/lib/apt/lists/*
 
 ENV ASPNETCORE_URLS=http://+:8080
 EXPOSE 8080
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+  CMD curl -fsS http://localhost:8080/health || exit 1
 
 ENTRYPOINT ["dotnet", "TexasApplicatorPortal.Api.dll"]
