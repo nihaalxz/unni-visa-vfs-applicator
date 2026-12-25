@@ -18,6 +18,15 @@
 		loadBrowserModePreference,
 		saveBrowserModePreference
 	} from '$lib/portalUtils';
+	import {
+		LatestFrameCanvasRenderer,
+		parseIncomingBinaryFrame,
+		QuickInputTracker,
+		RemoteDiagnosticsTracker,
+		WheelBatcher,
+		type DiagnosticsSnapshot,
+		type QuickInputDeliveryState
+	} from '$lib/remoteBrowser';
 	import BrowserModeSelector from '$lib/components/BrowserModeSelector.svelte';
 	import LocalBrowserWorkspace from '$lib/components/LocalBrowserWorkspace.svelte';
 	import ApplicantEditorPanel, { type ApplicantEditBuffer } from '$lib/components/ApplicantEditorPanel.svelte';
@@ -82,28 +91,90 @@
 	// Live remote browser state (Option A)
 	let ws: WebSocket | null = null;
 	let hasFrame = $state(false);
-	let pendingFrameBytes: ArrayBuffer | null = null;
-	let renderingFrame = false;
-	let pendingWheelX = 0;
-	let pendingWheelY = 0;
-	let pendingWheelDx = 0;
-	let pendingWheelDy = 0;
-	let wheelFlushTimer: ReturnType<typeof setTimeout> | null = null;
 	let lastMouseMoveAt = 0;
 	let lastMouseX = -1;
 	let lastMouseY = -1;
 	let liveUrl = $state('');
 	let quickTypeText = $state('');
+	let quickInputState = $state<QuickInputDeliveryState>('idle');
+	let quickInputEl = $state<HTMLInputElement | null>(null);
 	let externalRefInput = $state('');
 	let showCompleteBox = $state(false);
 	let viewportEl = $state<HTMLDivElement | null>(null);
 	let frameCanvasEl = $state<HTMLCanvasElement | null>(null);
-	let frameCtx: CanvasRenderingContext2D | null = null;
 	let wsConnected = $state(false);
 	let hoverTracking = $state(false);
+	let showDiagnostics = $state(false);
+	let diagSnapshot = $state<DiagnosticsSnapshot | null>(null);
+	let clientFrameFeedback = false;
+	let lastWsStatusAt = 0;
+	let intentionalDisconnect = false;
+	let reconnectAttempt = 0;
+	let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+	let pingTimer: ReturnType<typeof setInterval> | null = null;
+	let diagRefreshTimer: ReturnType<typeof setInterval> | null = null;
+	let lastFeedbackAckAt = 0;
+	let lastFeedbackSeq = 0;
 	let wideBrowser = $state(false);
 	let remoteWidth = $state(960);
 	let remoteHeight = $state(640);
+
+	const diagnostics = new RemoteDiagnosticsTracker();
+	const quickTracker = new QuickInputTracker();
+	const wheelBatcher = new WheelBatcher((payload) => {
+		diagnostics.markUserInputSent();
+		sendWs({ type: 'wheel', x: payload.x, y: payload.y, deltaX: payload.deltaX, deltaY: payload.deltaY });
+	}, 16, true);
+	const canvasRenderer = new LatestFrameCanvasRenderer({
+		onFirstFrame: () => {
+			if (!hasFrame) hasFrame = true;
+		},
+		onFrameDropped: () => {
+			diagnostics.recordFrameDropped();
+		},
+		onFrameRendered: (decodeMs, drawMs, seq) => {
+			if (!hasFrame) hasFrame = true;
+			diagnostics.recordFrameRendered(decodeMs, drawMs);
+			if (clientFrameFeedback && seq !== null && seq > lastFeedbackSeq) {
+				lastFeedbackSeq = seq;
+				const now = performance.now();
+				if (now - lastFeedbackAckAt >= 80) {
+					lastFeedbackAckAt = now;
+					sendWs({ type: 'frame_ack', seq });
+				}
+			}
+		}
+	});
+
+	$effect(() => {
+		canvasRenderer.attachCanvas(frameCanvasEl);
+	});
+
+	$effect(() => {
+		diagnostics.setEnabled(showDiagnostics);
+		if (pingTimer) {
+			clearInterval(pingTimer);
+			pingTimer = null;
+		}
+		if (diagRefreshTimer) {
+			clearInterval(diagRefreshTimer);
+			diagRefreshTimer = null;
+		}
+		if (showDiagnostics && wsConnected) {
+			const ping = diagnostics.createPing();
+			if (ping) sendWs(ping);
+			diagSnapshot = diagnostics.sampleAndResetWindow();
+			pingTimer = setInterval(() => {
+				const nextPing = diagnostics.createPing();
+				if (nextPing) sendWs(nextPing);
+			}, 2000);
+			diagRefreshTimer = setInterval(() => {
+				diagSnapshot = diagnostics.sampleAndResetWindow();
+			}, 1000);
+		} else if (!showDiagnostics) {
+			diagSnapshot = null;
+		}
+	});
 	let browserMode = $state<BrowserMode>('EmbeddedBrowser');
 	let pendingModeSwitch = $state<BrowserMode | null>(null);
 	let selectedApplicantId = $state<number | null>(null);
@@ -373,65 +444,57 @@
 	}
 
 	function clearRemoteCanvas() {
-		pendingFrameBytes = null;
 		hasFrame = false;
-		if (frameCanvasEl) {
-			const ctx = frameCtx ?? frameCanvasEl.getContext('2d');
-			if (ctx) ctx.clearRect(0, 0, frameCanvasEl.width, frameCanvasEl.height);
-		}
+		canvasRenderer.reset();
 	}
 
-	async function renderPendingCanvasFrame() {
-		if (renderingFrame) return;
-		renderingFrame = true;
-		try {
-			while (pendingFrameBytes) {
-				const bytes = pendingFrameBytes;
-				pendingFrameBytes = null;
-				const canvas = frameCanvasEl;
-				if (!canvas) continue;
-				const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/jpeg' }));
-				try {
-					if (canvas.width !== bitmap.width || canvas.height !== bitmap.height) {
-						canvas.width = bitmap.width;
-						canvas.height = bitmap.height;
-					}
-					const ctx = frameCtx ?? (frameCtx = canvas.getContext('2d', { alpha: false }));
-					if (ctx) {
-						ctx.drawImage(bitmap, 0, 0);
-						if (!hasFrame) hasFrame = true;
-					}
-				} finally {
-					bitmap.close();
-				}
-			}
-		} catch {
-			// Ignore transient decode error on interrupted frames
-		} finally {
-			renderingFrame = false;
-			if (pendingFrameBytes) {
-				void renderPendingCanvasFrame();
-			}
+	function maybeAutoFocusQuickInput(pauseReason?: string | null) {
+		if (!pauseReason || !pauseReason.toLowerCase().includes('captcha')) return;
+		if (typeof document === 'undefined' || !quickInputEl) return;
+		const active = document.activeElement as HTMLElement | null;
+		if (
+			active &&
+			active !== document.body &&
+			(active === viewportEl ||
+				active.tagName === 'INPUT' ||
+				active.tagName === 'TEXTAREA' ||
+				active.tagName === 'SELECT')
+		) {
+			return;
 		}
+		quickInputEl.focus();
 	}
 
-	function disconnectWebSocket() {
-		if (wheelFlushTimer) {
-			clearTimeout(wheelFlushTimer);
-			wheelFlushTimer = null;
+	function disconnectWebSocket(intentional = true) {
+		intentionalDisconnect = intentional;
+		if (reconnectTimer) {
+			clearTimeout(reconnectTimer);
+			reconnectTimer = null;
 		}
-		pendingWheelDx = 0;
-		pendingWheelDy = 0;
+		if (pingTimer) {
+			clearInterval(pingTimer);
+			pingTimer = null;
+		}
+		if (diagRefreshTimer) {
+			clearInterval(diagRefreshTimer);
+			diagRefreshTimer = null;
+		}
+		wheelBatcher.reset();
 		if (ws) {
-			ws.close();
+			const old = ws;
 			ws = null;
+			old.onclose = null;
+			old.close();
 		}
 		wsConnected = false;
+		diagnostics.setConnected(false);
+		quickInputState = quickTracker.handleDisconnect();
 		openSelect = null;
 	}
 
 	function connectWebSocket() {
-		disconnectWebSocket();
+		disconnectWebSocket(true);
+		intentionalDisconnect = false;
 		const token = getToken();
 		if (!token) return;
 
@@ -440,25 +503,54 @@
 		socket.binaryType = 'arraybuffer';
 
 		socket.onopen = () => {
+			reconnectAttempt = 0;
 			wsConnected = true;
+			diagnostics.setConnected(true);
+			sendWs({ type: 'hello', supportsFrameHeader: true });
+			if (showDiagnostics) {
+				const ping = diagnostics.createPing();
+				if (ping) sendWs(ping);
+			}
+			setTimeout(() => maybeAutoFocusQuickInput(draft?.pauseReason), 0);
 		};
 
 		socket.onmessage = (event) => {
 			if (event.data instanceof ArrayBuffer) {
-				pendingFrameBytes = event.data;
-				void renderPendingCanvasFrame();
+				diagnostics.recordFrameReceived(event.data.byteLength);
+				const parsed = parseIncomingBinaryFrame(event.data);
+				canvasRenderer.enqueue(parsed);
 			} else if (typeof event.data === 'string') {
 				try {
 					const payload = JSON.parse(event.data);
-					if (payload.type === 'meta') {
+					if (payload.type === 'pong') {
+						if (typeof payload.id === 'number') {
+							diagnostics.handlePong(payload.id);
+						}
+					} else if (payload.type === 'input_ack') {
+						const nextState = quickTracker.handleAck(String(payload.id ?? ''), String(payload.status ?? 'error'));
+						quickInputState = nextState;
+						if (nextState === 'delivered') {
+							quickTypeText = '';
+						} else if (nextState === 'failed') {
+							errorMsg = payload.status === 'overloaded'
+								? 'Browser input queue busy — your text was preserved; click Send Text to retry.'
+								: 'Could not deliver text to remote browser — retry when ready.';
+						}
+					} else if (payload.type === 'meta') {
 						if (payload.width) remoteWidth = Number(payload.width);
 						if (payload.height) remoteHeight = Number(payload.height);
 						if (payload.url) liveUrl = payload.url;
+						clientFrameFeedback = Boolean(payload.clientFrameFeedback);
+						if (typeof payload.wheelBatchMs === 'number') {
+							wheelBatcher.setIntervalMs(payload.wheelBatchMs);
+						}
 					} else if (payload.type === 'status' && draft) {
+						lastWsStatusAt = performance.now();
 						draft.stage = payload.stage || draft.stage;
 						draft.pauseReason = payload.pauseReason ?? draft.pauseReason;
 						if (payload.url) liveUrl = payload.url;
 						openSelect = null;
+						maybeAutoFocusQuickInput(draft.pauseReason);
 					} else if (payload.type === 'select_menu') {
 						openSelect = {
 							rect: payload.rect,
@@ -473,8 +565,29 @@
 			}
 		};
 
-		socket.onclose = () => {
+		socket.onclose = (ev) => {
+			if (ws === socket) ws = null;
 			wsConnected = false;
+			diagnostics.setConnected(false);
+			quickInputState = quickTracker.handleDisconnect();
+
+			const policyOrNormal = ev.code === 1000 || ev.code === 1008;
+			if (
+				!intentionalDisconnect &&
+				!policyOrNormal &&
+				browserMode === 'EmbeddedBrowser' &&
+				draft?.hasActiveBrowserSession &&
+				reconnectAttempt < 5
+			) {
+				const delay = Math.min(15000, 1000 * 2 ** reconnectAttempt);
+				reconnectAttempt++;
+				reconnectTimer = setTimeout(() => {
+					reconnectTimer = null;
+					if (!intentionalDisconnect && !ws && browserMode === 'EmbeddedBrowser') {
+						connectWebSocket();
+					}
+				}, delay);
+			}
 		};
 
 		ws = socket;
@@ -511,35 +624,24 @@
 	}
 
 	function handleMouseDown(e: MouseEvent) {
+		wheelBatcher.flushNow();
 		openSelect = null;
 		viewportEl?.focus();
 		const { x, y } = mapCoords(e.clientX, e.clientY);
+		diagnostics.markUserInputSent();
 		sendWs({ type: 'mousedown', x, y, button: e.button });
 	}
 
 	function handleMouseUp(e: MouseEvent) {
 		const { x, y } = mapCoords(e.clientX, e.clientY);
+		diagnostics.markUserInputSent();
 		sendWs({ type: 'mouseup', x, y, button: e.button });
 	}
 
 	function handleWheel(e: WheelEvent) {
 		e.preventDefault();
 		const { x, y } = mapCoords(e.clientX, e.clientY);
-		pendingWheelX = x;
-		pendingWheelY = y;
-		pendingWheelDx += e.deltaX;
-		pendingWheelDy += e.deltaY;
-		if (wheelFlushTimer) return;
-		wheelFlushTimer = setTimeout(() => {
-			wheelFlushTimer = null;
-			const dx = pendingWheelDx;
-			const dy = pendingWheelDy;
-			pendingWheelDx = 0;
-			pendingWheelDy = 0;
-			if (dx !== 0 || dy !== 0) {
-				sendWs({ type: 'wheel', x: pendingWheelX, y: pendingWheelY, deltaX: dx, deltaY: dy });
-			}
-		}, 45);
+		wheelBatcher.enqueue(x, y, e.deltaX, e.deltaY, e.deltaMode, remoteHeight);
 	}
 
 	function handleKeyDown(e: KeyboardEvent) {
@@ -552,6 +654,8 @@
 			return;
 		}
 		e.preventDefault();
+		wheelBatcher.flushNow();
+		diagnostics.markUserInputSent();
 		if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
 			sendWs({ type: 'type', text: e.key });
 			return;
@@ -718,12 +822,37 @@
 		sessionBusy = true;
 		errorMsg = '';
 		successBanner = '';
+		clearRemoteCanvas();
+		diagnostics.markSessionStartRequested();
 		try {
+			const requestedAt = performance.now();
 			const res = await api.startSession(draftId);
-			const refreshed = await api.getDraft(draftId);
-			syncFormState(refreshed);
 			liveUrl = res.currentUrl || liveUrl;
+			if (draft) {
+				draft.hasActiveBrowserSession = true;
+				draft.stage = res.stage || draft.stage;
+				draft.pauseReason = res.pauseReason ?? draft.pauseReason;
+			}
+			// Connect WebSocket immediately without waiting for secondary HTTP draft refresh.
 			connectWebSocket();
+			maybeAutoFocusQuickInput(res.pauseReason);
+
+			void api.getDraft(draftId).then((refreshed) => {
+				if (lastWsStatusAt > requestedAt) {
+					// Preserve newer WebSocket status/URL if it arrived before HTTP refresh completed.
+					const latestStage = draft?.stage;
+					const latestPause = draft?.pauseReason;
+					const latestUrl = liveUrl;
+					syncFormState(refreshed);
+					if (draft && latestStage) draft.stage = latestStage;
+					if (draft && latestPause !== undefined) draft.pauseReason = latestPause;
+					if (latestUrl) liveUrl = latestUrl;
+				} else {
+					syncFormState(refreshed);
+				}
+			}).catch(() => {
+				// Non-fatal; WebSocket carries live state.
+			});
 		} catch (err) {
 			errorMsg = err instanceof Error ? err.message : 'Could not launch live browser.';
 		} finally {
@@ -735,8 +864,8 @@
 		sessionBusy = true;
 		errorMsg = '';
 		try {
+			disconnectWebSocket(true);
 			await api.closeSession(draftId);
-			disconnectWebSocket();
 			clearRemoteCanvas();
 			const refreshed = await api.getDraft(draftId);
 			syncFormState(refreshed);
@@ -777,10 +906,12 @@
 
 	function handleSendQuickText(e: SubmitEvent) {
 		e.preventDefault();
-		if (quickTypeText) {
-			sendWs({ type: 'type', text: quickTypeText });
-			quickTypeText = '';
-		}
+		if (!quickTypeText || !wsConnected) return;
+		const cmd = quickTracker.beginSend();
+		if (!cmd) return;
+		quickInputState = 'sending';
+		diagnostics.markUserInputSent();
+		sendWs({ type: 'type', id: cmd.id, text: quickTypeText });
 	}
 
 	async function handleCapturePdf() {
@@ -809,8 +940,8 @@
 	});
 
 	onDestroy(() => {
-		disconnectWebSocket();
-		clearRemoteCanvas();
+		disconnectWebSocket(true);
+		canvasRenderer.destroy();
 	});
 </script>
 
@@ -1353,18 +1484,52 @@
 							>
 								Hover: {hoverTracking ? 'On' : 'Off'}
 							</button>
+							<button
+								type="button"
+								onclick={() => (showDiagnostics = !showDiagnostics)}
+								class="rounded-md border px-2.5 py-1.5 text-xs font-medium cursor-pointer {showDiagnostics ? 'border-emerald-300 bg-emerald-50 text-emerald-800' : 'border-slate-300 bg-white text-slate-600 hover:bg-slate-50'}"
+								title="Toggle live WebSocket and canvas streaming telemetry"
+							>
+								Perf
+							</button>
 						</form>
+
+						{#if showDiagnostics && diagSnapshot}
+							<div class="rounded-md border border-slate-200 bg-slate-900 text-slate-200 px-3 py-1.5 text-[11px] font-mono flex flex-wrap items-center gap-x-3 gap-y-1">
+								<span>RTT {diagSnapshot.rttMs !== null ? `${diagSnapshot.rttMs}ms` : '--'}</span>
+								<span>FPS {diagSnapshot.renderedFps} (rx {diagSnapshot.receivedFps})</span>
+								<span>{diagSnapshot.avgFrameKb}KB/frame</span>
+								<span>{diagSnapshot.bandwidthMbps}Mbps</span>
+								<span>Dropped {diagSnapshot.droppedFrames}</span>
+								<span>Decode {diagSnapshot.avgDecodeMs}ms</span>
+								{#if diagSnapshot.lastInputToFrameMs !== null}
+									<span>Input→Frame {diagSnapshot.lastInputToFrameMs}ms</span>
+								{/if}
+								<span class={diagSnapshot.connected ? 'text-emerald-400' : 'text-rose-400'}>
+									{diagSnapshot.connected ? 'Connected' : 'Disconnected'}
+								</span>
+							</div>
+						{/if}
 
 						<form onsubmit={handleSendQuickText} class="flex items-center gap-2 rounded-md border border-slate-200 bg-slate-50 px-2.5 py-2">
 							<input
+								bind:this={quickInputEl}
 								type="text"
 								bind:value={quickTypeText}
 								placeholder="Fast local input (type CAPTCHA or text here and press Enter to paste into focused remote field)..."
 								class="flex-1 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:border-sky-500"
 							/>
+							{#if quickInputState === 'sending'}
+								<span class="text-[11px] font-medium text-sky-700">Sending...</span>
+							{:else if quickInputState === 'delivered'}
+								<span class="text-[11px] font-medium text-emerald-700">Delivered</span>
+							{:else if quickInputState === 'failed'}
+								<span class="text-[11px] font-medium text-rose-700">Retry</span>
+							{/if}
 							<button
 								type="submit"
-								class="inline-flex items-center gap-1 rounded-md bg-slate-800 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-700 cursor-pointer"
+								disabled={quickInputState === 'sending' || !quickTypeText}
+								class="inline-flex items-center gap-1 rounded-md bg-slate-800 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-700 disabled:opacity-50 cursor-pointer"
 							>
 								<Send class="w-3.5 h-3.5" />
 								Send Text

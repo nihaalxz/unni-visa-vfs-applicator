@@ -39,6 +39,12 @@ public sealed class DraftsController : ControllerBase
         return Ok(BrowserTargetPolicy.GetAllTargetConfigs(_browserOptions));
     }
 
+    [HttpGet("session/diagnostics")]
+    public ActionResult<object> BrowserDiagnostics()
+    {
+        return Ok(_browserService.GetDiagnosticsSnapshot());
+    }
+
     private (long UserId, string Role) CurrentActor()
     {
         long.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId);

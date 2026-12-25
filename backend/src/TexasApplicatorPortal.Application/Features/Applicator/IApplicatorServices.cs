@@ -80,6 +80,7 @@ public interface IApplicatorBrowserSessionService
     Task CloseSessionAsync(long draftId, long userId, string role, CancellationToken ct = default);
     Task AttachWebSocketAsync(long draftId, long userId, string role, WebSocket socket, CancellationToken ct);
     Task<BrowserSessionPdfResult> CapturePdfAsync(long draftId, long userId, string role, CancellationToken ct = default);
+    object GetDiagnosticsSnapshot();
 }
 
 public interface ISalesVisaPrintQueueClient

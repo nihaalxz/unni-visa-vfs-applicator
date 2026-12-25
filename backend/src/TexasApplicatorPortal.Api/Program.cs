@@ -132,6 +132,9 @@ using (var scope = app.Services.CreateScope())
         await SeedUsersAsync(db);
         await SeedPresetsAsync(db);
     }
+
+    // Touch singleton on startup so normalized non-sensitive ApplicatorBrowser configuration is logged immediately.
+    _ = scope.ServiceProvider.GetRequiredService<IApplicatorBrowserSessionService>();
 }
 
 app.Run();
