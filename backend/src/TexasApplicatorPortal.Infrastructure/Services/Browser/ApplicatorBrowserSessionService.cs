@@ -632,7 +632,7 @@ public sealed class ApplicatorBrowserSessionService : IApplicatorBrowserSessionS
                 ["quality"] = Math.Clamp(_options.ScreencastQuality, 35, 95),
                 ["maxWidth"] = (int)Math.Round(_options.ViewportWidth * scaleFactor),
                 ["maxHeight"] = (int)Math.Round(_options.ViewportHeight * scaleFactor),
-                ["everyNthFrame"] = 1
+                ["everyNthFrame"] = 2
             });
         }
 
@@ -741,98 +741,118 @@ public sealed class ApplicatorBrowserSessionService : IApplicatorBrowserSessionS
         private async Task DispatchInputCommandAsync(string json)
         {
             Touch();
-            await _inputLock.WaitAsync();
+            JsonDocument doc;
             try
             {
-                using var doc = JsonDocument.Parse(json);
-                var root = doc.RootElement;
-                var type = root.GetProperty("type").GetString();
-
-                switch (type)
-                {
-                    case "mousemove":
-                        await Page.Mouse.MoveAsync(root.GetProperty("x").GetSingle(), root.GetProperty("y").GetSingle());
-                        break;
-
-                    case "mousedown":
-                    {
-                        var x = root.GetProperty("x").GetSingle();
-                        var y = root.GetProperty("y").GetSingle();
-                        var button = ParseMouseButton(root);
-                        await Page.Mouse.MoveAsync(x, y);
-                        await Page.Mouse.DownAsync(new MouseDownOptions { Button = button });
-                        break;
-                    }
-
-                    case "mouseup":
-                    {
-                        var x = root.GetProperty("x").GetSingle();
-                        var y = root.GetProperty("y").GetSingle();
-                        var button = ParseMouseButton(root);
-                        await Page.Mouse.MoveAsync(x, y);
-                        await Page.Mouse.UpAsync(new MouseUpOptions { Button = button });
-                        if (button == MouseButton.Left)
-                        {
-                            await TryEmitSelectMenuAsync(x, y);
-                        }
-                        break;
-                    }
-
-                    case "select_option":
-                    {
-                        var index = root.TryGetProperty("index", out var idxEl) ? idxEl.GetInt32() : -1;
-                        var value = root.TryGetProperty("value", out var valEl) ? valEl.GetString() : null;
-                        await ApplySelectOptionAsync(index, value);
-                        break;
-                    }
-
-                    case "wheel":
-                        await Page.Mouse.WheelAsync(
-                            root.TryGetProperty("deltaX", out var dx) ? dx.GetSingle() : 0,
-                            root.TryGetProperty("deltaY", out var dy) ? dy.GetSingle() : 0);
-                        break;
-
-                    case "keydown":
-                        if (root.TryGetProperty("key", out var kd) && kd.GetString() is string keyDown && !string.IsNullOrEmpty(keyDown))
-                            await Page.Keyboard.DownAsync(keyDown);
-                        break;
-
-                    case "keyup":
-                        if (root.TryGetProperty("key", out var ku) && ku.GetString() is string keyUp && !string.IsNullOrEmpty(keyUp))
-                            await Page.Keyboard.UpAsync(keyUp);
-                        break;
-
-                    case "type":
-                        if (root.TryGetProperty("text", out var txt) && txt.GetString() is string text && !string.IsNullOrEmpty(text))
-                            await Page.Keyboard.InsertTextAsync(text);
-                        break;
-
-                    case "navigate":
-                        if (root.TryGetProperty("url", out var urlEl) && urlEl.GetString() is string targetUrl &&
-                            Uri.TryCreate(targetUrl, UriKind.Absolute, out var parsed) &&
-                            (parsed.Scheme == Uri.UriSchemeHttp || parsed.Scheme == Uri.UriSchemeHttps))
-                        {
-                            await Page.GotoAsync(parsed.ToString(), new PageGotoOptions { WaitUntil = WaitUntilState.DOMContentLoaded, Timeout = 30000 });
-                            await BroadcastStatusAsync(ApplicatorStages.BrowserRunning, null);
-                        }
-                        break;
-
-                    case "back":
-                        await Page.GoBackAsync();
-                        break;
-
-                    case "reload":
-                        await Page.ReloadAsync();
-                        break;
-                }
+                doc = JsonDocument.Parse(json);
             }
             catch (Exception ex)
             {
-                _logger.LogDebug(ex, "Input forward warning for draft {DraftId}", DraftId);
+                _logger.LogDebug(ex, "Malformed input JSON for draft {DraftId}", DraftId);
+                return;
             }
-            finally
+
+            using (doc)
             {
-                _inputLock.Release();
+                var root = doc.RootElement;
+                if (!root.TryGetProperty("type", out var typeEl))
+                    return;
+                var type = typeEl.GetString();
+
+                // Drop high-frequency mousemove updates if an input command is already in flight
+                // so mouse hover never queues up behind clicks or keystrokes over WAN latency.
+                if (type == "mousemove" && _inputLock.CurrentCount == 0)
+                    return;
+
+                await _inputLock.WaitAsync();
+                try
+                {
+                    switch (type)
+                    {
+                        case "mousemove":
+                            await Page.Mouse.MoveAsync(root.GetProperty("x").GetSingle(), root.GetProperty("y").GetSingle());
+                            break;
+
+                        case "mousedown":
+                        {
+                            var x = root.GetProperty("x").GetSingle();
+                            var y = root.GetProperty("y").GetSingle();
+                            var button = ParseMouseButton(root);
+                            await Page.Mouse.MoveAsync(x, y);
+                            await Page.Mouse.DownAsync(new MouseDownOptions { Button = button });
+                            break;
+                        }
+
+                        case "mouseup":
+                        {
+                            var x = root.GetProperty("x").GetSingle();
+                            var y = root.GetProperty("y").GetSingle();
+                            var button = ParseMouseButton(root);
+                            await Page.Mouse.MoveAsync(x, y);
+                            await Page.Mouse.UpAsync(new MouseUpOptions { Button = button });
+                            if (button == MouseButton.Left)
+                            {
+                                await TryEmitSelectMenuAsync(x, y);
+                            }
+                            break;
+                        }
+
+                        case "select_option":
+                        {
+                            var index = root.TryGetProperty("index", out var idxEl) ? idxEl.GetInt32() : -1;
+                            var value = root.TryGetProperty("value", out var valEl) ? valEl.GetString() : null;
+                            await ApplySelectOptionAsync(index, value);
+                            break;
+                        }
+
+                        case "wheel":
+                            await Page.Mouse.WheelAsync(
+                                root.TryGetProperty("deltaX", out var dx) ? dx.GetSingle() : 0,
+                                root.TryGetProperty("deltaY", out var dy) ? dy.GetSingle() : 0);
+                            break;
+
+                        case "keydown":
+                            if (root.TryGetProperty("key", out var kd) && kd.GetString() is string keyDown && !string.IsNullOrEmpty(keyDown))
+                                await Page.Keyboard.DownAsync(keyDown);
+                            break;
+
+                        case "keyup":
+                            if (root.TryGetProperty("key", out var ku) && ku.GetString() is string keyUp && !string.IsNullOrEmpty(keyUp))
+                                await Page.Keyboard.UpAsync(keyUp);
+                            break;
+
+                        case "type":
+                            if (root.TryGetProperty("text", out var txt) && txt.GetString() is string text && !string.IsNullOrEmpty(text))
+                                await Page.Keyboard.InsertTextAsync(text);
+                            break;
+
+                        case "navigate":
+                            if (root.TryGetProperty("url", out var urlEl) && urlEl.GetString() is string targetUrl &&
+                                Uri.TryCreate(targetUrl, UriKind.Absolute, out var parsed) &&
+                                (parsed.Scheme == Uri.UriSchemeHttp || parsed.Scheme == Uri.UriSchemeHttps))
+                            {
+                                await Page.GotoAsync(parsed.ToString(), new PageGotoOptions { WaitUntil = WaitUntilState.DOMContentLoaded, Timeout = 30000 });
+                                await BroadcastStatusAsync(ApplicatorStages.BrowserRunning, null);
+                            }
+                            break;
+
+                        case "back":
+                            await Page.GoBackAsync();
+                            break;
+
+                        case "reload":
+                            await Page.ReloadAsync();
+                            break;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogDebug(ex, "Input forward warning for draft {DraftId}", DraftId);
+                }
+                finally
+                {
+                    _inputLock.Release();
+                }
             }
         }
 

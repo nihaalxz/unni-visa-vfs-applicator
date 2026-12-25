@@ -21,10 +21,10 @@ public sealed class BrowserSessionOptions
     public const string SectionName = "ApplicatorBrowser";
     public bool Headless { get; set; } = true;
     public string? ExecutablePath { get; set; }
-    public int ScreencastQuality { get; set; } = 92;
-    public int ViewportWidth { get; set; } = 1600;
-    public int ViewportHeight { get; set; } = 1000;
-    public float DeviceScaleFactor { get; set; } = 2.0f;
+    public int ScreencastQuality { get; set; } = 72;
+    public int ViewportWidth { get; set; } = 1280;
+    public int ViewportHeight { get; set; } = 800;
+    public float DeviceScaleFactor { get; set; } = 1.0f;
     public int IdleTimeoutMinutes { get; set; } = 30;
     public string BahrainVisaEntryUrl { get; set; } = "https://www.evisa.gov.bh/VISA/visaInput?nav=A0S&A0S=a";
     public string BahrainVisaCheckEntryUrl { get; set; } = "https://www.evisa.gov.bh/VISA/visaInput?nav=E01&E01=e";

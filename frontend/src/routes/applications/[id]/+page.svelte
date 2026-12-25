@@ -83,6 +83,10 @@
 	let ws: WebSocket | null = null;
 	let frameSrc = $state<string | null>(null);
 	let lastBlobUrl: string | null = null;
+	let previousBlobUrl: string | null = null;
+	let lastMouseMoveAt = 0;
+	let lastMouseX = -1;
+	let lastMouseY = -1;
 	let liveUrl = $state('');
 	let quickTypeText = $state('');
 	let externalRefInput = $state('');
@@ -387,7 +391,8 @@
 			if (event.data instanceof ArrayBuffer) {
 				const blob = new Blob([event.data], { type: 'image/jpeg' });
 				const nextUrl = URL.createObjectURL(blob);
-				if (lastBlobUrl) URL.revokeObjectURL(lastBlobUrl);
+				if (previousBlobUrl) URL.revokeObjectURL(previousBlobUrl);
+				previousBlobUrl = lastBlobUrl;
 				lastBlobUrl = nextUrl;
 				frameSrc = nextUrl;
 			} else if (typeof event.data === 'string') {
@@ -442,7 +447,13 @@
 	}
 
 	function handleMouseMove(e: MouseEvent) {
+		const now = performance.now();
+		if (now - lastMouseMoveAt < 65) return;
 		const { x, y } = mapCoords(e.clientX, e.clientY);
+		if (Math.abs(x - lastMouseX) <= 2 && Math.abs(y - lastMouseY) <= 2) return;
+		lastMouseMoveAt = now;
+		lastMouseX = x;
+		lastMouseY = y;
 		sendWs({ type: 'mousemove', x, y });
 	}
 
@@ -729,7 +740,14 @@
 
 	onDestroy(() => {
 		disconnectWebSocket();
-		if (lastBlobUrl) URL.revokeObjectURL(lastBlobUrl);
+		if (previousBlobUrl) {
+			URL.revokeObjectURL(previousBlobUrl);
+			previousBlobUrl = null;
+		}
+		if (lastBlobUrl) {
+			URL.revokeObjectURL(lastBlobUrl);
+			lastBlobUrl = null;
+		}
 	});
 </script>
 
