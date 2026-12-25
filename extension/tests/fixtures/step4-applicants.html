@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="en">
+  <body>
+    <main>
+      <h1>Applicants Details</h1>
+      <form id="applicants-form">
+        <section>
+          <h2>1. Personal Information</h2>
+          <div class="field-group">
+            <label for="first-name">First Name *</label>
+            <input id="first-name" type="text" />
+          </div>
+          <div class="field-group">
+            <label for="second-name">Father's Name / Second Name</label>
+            <input id="second-name" type="text" />
+          </div>
+          <div class="field-group">
+            <label for="other-name">Grandfather's Name / Other Name</label>
+            <input id="other-name" type="text" />
+          </div>
+          <div class="field-group">
+            <label for="last-name">Family Name / Last Name *</label>
+            <input id="last-name" type="text" />
+          </div>
+          <div class="field-group">
+            <label for="gender">Gender *</label>
+            <select id="gender">
+              <option value="">Select Gender</option>
+              <option value="Male">Male</option>
+              <option value="Female">Female</option>
+            </select>
+          </div>
+          <div class="field-group">
+            <label for="marital">Marital Status *</label>
+            <button id="marital" type="button" role="combobox" aria-haspopup="listbox" aria-controls="marital-list">Select Marital Status</button>
+            <ul id="marital-list" role="listbox">
+              <li role="option" data-value="Single">Single</li>
+              <li role="option" data-value="Married">Married</li>
+            </ul>
+          </div>
+          <div class="field-group">
+            <label for="religion">Religion *</label>
+            <select id="religion">
+              <option value="">Select Religion</option>
+              <option value="Islam">Islam</option>
+              <option value="Christianity">Christianity</option>
+              <option value="Hinduism">Hinduism</option>
+              <option value="Other">Other</option>
+            </select>
+          </div>
+          <div class="field-group">
+            <label for="locked-country">Country</label>
+            <input id="locked-country" type="text" value="Bahrain" disabled />
+          </div>
+          <div class="field-group">
+            <label for="locked-mission">Saudi Mission In</label>
+            <input id="locked-mission" type="text" value="Saudi Mission in Manama" readonly />
+          </div>
+          <div class="field-group">
+            <label for="locked-nat">Nationality</label>
+            <input id="locked-nat" type="text" value="India" disabled />
+          </div>
+          <div class="field-group">
+            <label for="dob">Date of Birth *</label>
+            <input id="dob" type="text" placeholder="YYYY-MM-DD" />
+          </div>
+          <div class="field-group">
+            <label for="pob">Place of Birth *</label>
+            <input id="pob" type="text" />
+          </div>
+        </section>
+
+        <section>
+          <h2>2. Passport Information</h2>
+          <div class="field-group">
+            <label for="pp-num">Passport Number *</label>
+            <input id="pp-num" type="text" />
+          </div>
+          <div class="field-group">
+            <label for="pp-issue">Passport Issue Date *</label>
+            <input id="pp-issue" type="text" placeholder="YYYY-MM-DD" />
+          </div>
+          <div class="field-group">
+            <label for="pp-expiry">Passport Expiry Date *</label>
+            <input id="pp-expiry" type="text" placeholder="YYYY-MM-DD" />
+          </div>
+          <div class="field-group">
+            <label for="pp-poi">Place of Issue *</label>
+            <input id="pp-poi" type="text" />
+          </div>
+          <div class="field-group">
+            <label for="pp-type">Passport Type *</label>
+            <select id="pp-type">
+              <option value="">Select Passport Type</option>
+              <option value="Normal">Normal</option>
+              <option value="Diplomatic">Diplomatic</option>
+            </select>
+          </div>
+          <div class="field-group">
+            <label for="arabic-pp">Do you have an Arabic passport? *</label>
+            <select id="arabic-pp">
+              <option value="No">No</option>
+              <option value="Yes">Yes</option>
+            </select>
+          </div>
+        </section>
+
+        <section>
+          <h2>3. Occupation & Education Information</h2>
+          <div class="field-group">
+            <label for="occupation">Occupation *</label>
+            <input id="occupation" type="text" />
+          </div>
+          <div class="field-group">
+            <label for="qualification">Qualification *</label>
+            <input id="qualification" type="text" />
+          </div>
+          <div class="field-group">
+            <label for="source-degree">Source of Degree *</label>
+            <input id="source-degree" type="text" />
+          </div>
+        </section>
+
+        <section>
+          <h2>4. Contact Information</h2>
+          <div class="field-group">
+            <label>Contact Number *</label>
+            <select id="phone-code" data-phone-country="true">
+              <option value="">Code</option>
+              <option value="+973">Bahrain (+973)</option>
+              <option value="+966">Saudi Arabia (+966)</option>
+            </select>
+            <input id="phone-num" type="tel" />
+          </div>
+          <div class="field-group">
+            <label for="locked-email">Email Address</label>
+            <input id="locked-email" type="email" value="account@example.com" disabled />
+          </div>
+        </section>
+
+        <section>
+          <h2>5. Arrival Details</h2>
+          <div class="field-group">
+            <label for="poe">Port of Entry *</label>
+            <select id="poe">
+              <option value="">Select Port of Entry</option>
+              <option value="King Fahd Causeway">King Fahd Causeway</option>
+              <option value="King Khalid International Airport">King Khalid International Airport</option>
+            </select>
+          </div>
+          <div class="field-group">
+            <label for="purpose">Purpose of Visit *</label>
+            <input id="purpose" type="text" />
+          </div>
+          <div class="field-group">
+            <label for="transport">Transport Mode *</label>
+            <select id="transport">
+              <option value="">Select Transport Mode</option>
+              <option value="Land">Land</option>
+              <option value="Air">Air</option>
+            </select>
+          </div>
+        </section>
+
+        <section>
+          <h2>6. Address Information</h2>
+          <div class="field-group">
+            <label for="city">City *</label>
+            <input id="city" type="text" />
+          </div>
+          <div class="field-group">
+            <label for="district">District / Area</label>
+            <input id="district" type="text" />
+          </div>
+          <div class="field-group">
+            <label for="addr1">Address 1 *</label>
+            <input id="addr1" type="text" />
+          </div>
+          <div class="field-group">
+            <label for="addr2">Address 2</label>
+            <input id="addr2" type="text" />
+          </div>
+          <div class="field-group">
+            <label for="postal">Postal Code</label>
+            <input id="postal" type="text" />
+          </div>
+        </section>
+
+        <button id="next-btn" type="submit">Next</button>
+      </form>
+    </main>
+  </body>
+</html>

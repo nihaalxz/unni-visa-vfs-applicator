@@ -1,0 +1,27 @@
+{
+  "name": "texas-applicator-assistant",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Texas Applicator Assistant - Operator-controlled Manifest V3 side panel for permitted external portal assistance.",
+  "type": "module",
+  "scripts": {
+    "dev": "vite build --watch & vite build --config vite.content.config.ts --watch",
+    "check": "svelte-check --tsconfig ./tsconfig.json && tsc --noEmit",
+    "build": "node scripts/build-extension.mjs",
+    "test": "node --test tests/*.test.mjs",
+    "package": "node scripts/build-extension.mjs && node scripts/package-extension.mjs"
+  },
+  "dependencies": {
+    "svelte": "^5.45.0"
+  },
+  "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "^6.2.1",
+    "@tailwindcss/vite": "^4.1.18",
+    "@types/chrome": "^0.0.305",
+    "jsdom": "^29.1.1",
+    "svelte-check": "^4.3.4",
+    "tailwindcss": "^4.1.18",
+    "typescript": "^5.9.3",
+    "vite": "^7.2.7"
+  }
+}

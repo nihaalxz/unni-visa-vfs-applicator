@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+  <body>
+    <main>
+      <h1>Applicants Details</h1>
+      <form id="applicants-form">
+        <section>
+          <h2>1. Personal Information</h2>
+          <div class="field-group">
+            <label for="first-name">First Name *</label>
+            <input id="first-name" type="text" />
+          </div>
+
+          <tc-control-date label="APPOINTMENT_SERVICES.APPLICANTS_DETAILS_PAGE.DATE_OF_BIRTH">
+            <p-datepicker
+              appendto="body"
+              icondisplay="input"
+              dateformat="yy-mm-dd"
+              data-pc-name="datepicker"
+            >
+              <input
+                type="text"
+                role="combobox"
+                aria-haspopup="dialog"
+                aria-expanded="false"
+                readonly
+                placeholder="YYYY-MM-DD"
+                class="p-datepicker-input p-component p-inputtext"
+              />
+            </p-datepicker>
+          </tc-control-date>
+        </section>
+
+        <section>
+          <h2>2. Passport Information</h2>
+          <div class="field-group">
+            <label for="pp-num">Passport Number *</label>
+            <input id="pp-num" type="text" />
+          </div>
+
+          <tc-control-date label="APPOINTMENT_SERVICES.APPLICANTS_DETAILS_PAGE.PASSPORT_ISSUE_DATE">
+            <p-datepicker
+              appendto="body"
+              icondisplay="input"
+              dateformat="yy-mm-dd"
+              data-pc-name="datepicker"
+            >
+              <input
+                type="text"
+                role="combobox"
+                aria-haspopup="dialog"
+                aria-expanded="false"
+                readonly
+                placeholder="YYYY-MM-DD"
+                class="p-datepicker-input p-component p-inputtext"
+              />
+            </p-datepicker>
+          </tc-control-date>
+
+          <tc-control-date label="APPOINTMENT_SERVICES.APPLICANTS_DETAILS_PAGE.PASSPORT_EXPIRY_DATE">
+            <p-datepicker
+              appendto="body"
+              icondisplay="input"
+              dateformat="yy-mm-dd"
+              data-pc-name="datepicker"
+            >
+              <input
+                type="text"
+                role="combobox"
+                aria-haspopup="dialog"
+                aria-expanded="false"
+                readonly
+                placeholder="YYYY-MM-DD"
+                class="p-datepicker-input p-component p-inputtext"
+              />
+            </p-datepicker>
+          </tc-control-date>
+        </section>
+      </form>
+    </main>
+  </body>
+</html>

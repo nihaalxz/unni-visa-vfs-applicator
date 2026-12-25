@@ -1,0 +1,49 @@
+{
+  "manifest_version": 3,
+  "name": "Texas Applicator Assistant",
+  "version": "1.0.4",
+  "description": "Operator-assisted form entry side panel for Texas External Applicator Portal. Manual verification, slots, and submission stay under operator control.",
+  "permissions": [
+    "sidePanel",
+    "activeTab",
+    "scripting",
+    "storage"
+  ],
+  "host_permissions": [
+    "http://localhost:5155/*",
+    "http://127.0.0.1:5155/*",
+    "https://connect.tasheer.com/*"
+  ],
+  "action": {
+    "default_title": "Open Texas Applicator Assistant",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "side_panel": {
+    "default_path": "sidepanel.html"
+  },
+  "background": {
+    "service_worker": "service-worker.js",
+    "type": "module"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://connect.tasheer.com/appointment-services/*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_idle",
+      "all_frames": false
+    }
+  ]
+}

@@ -1,0 +1,7 @@
+**/bin/
+**/obj/
+**/node_modules/
+frontend/.svelte-kit/
+frontend/build/
+.env
+backend/src/TexasApplicatorPortal.Api/appsettings.Development.json
