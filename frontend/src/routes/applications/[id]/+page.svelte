@@ -480,8 +480,15 @@
 			openSelect = null;
 			return;
 		}
+		if (['Shift', 'Control', 'Alt', 'Meta', 'CapsLock'].includes(e.key)) {
+			return;
+		}
 		e.preventDefault();
-		sendWs({ type: 'keydown', key: e.key });
+		if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+			sendWs({ type: 'type', text: e.key });
+			return;
+		}
+		sendWs({ type: 'press', key: e.key });
 	}
 
 	function pickRemoteSelectOption(opt: RemoteSelectOption) {
@@ -490,11 +497,6 @@
 		openSelect = null;
 		selectFilter = '';
 		viewportEl?.focus();
-	}
-
-	function handleKeyUp(e: KeyboardEvent) {
-		e.preventDefault();
-		sendWs({ type: 'keyup', key: e.key });
 	}
 
 	async function handlePassportUpload(e: Event) {
@@ -1299,7 +1301,6 @@
 						onmouseup={handleMouseUp}
 						onwheel={handleWheel}
 						onkeydown={handleKeyDown}
-						onkeyup={handleKeyUp}
 						style={frameSrc || wsConnected ? `aspect-ratio: ${remoteWidth} / ${remoteHeight};` : 'min-height: 360px;'}
 						class="relative w-full mx-auto bg-slate-950 overflow-hidden focus:outline-none focus:ring-2 focus:ring-inset focus:ring-sky-500 select-none flex items-center justify-center"
 					>

@@ -398,6 +398,10 @@ public sealed class ApplicatorBrowserSessionService : IApplicatorBrowserSessionS
                 {
                     "--no-sandbox",
                     "--disable-dev-shm-usage",
+                    "--disable-gpu",
+                    "--disable-background-timer-throttling",
+                    "--disable-backgrounding-occluded-windows",
+                    "--disable-renderer-backgrounding",
                     "--high-dpi-support=1",
                     $"--window-size={_options.ViewportWidth},{_options.ViewportHeight}"
                 }
@@ -479,11 +483,110 @@ public sealed class ApplicatorBrowserSessionService : IApplicatorBrowserSessionS
 
     private sealed class ActiveBrowserSession : IAsyncDisposable
     {
-        private readonly ConcurrentDictionary<Guid, WebSocket> _sockets = new();
+        private sealed class ClientConnection : IDisposable
+        {
+            private readonly WebSocket _socket;
+            private readonly SemaphoreSlim _sendLock = new(1, 1);
+            private byte[]? _pendingBinary;
+            private int _binaryPumpActive;
+
+            public ClientConnection(WebSocket socket) => _socket = socket;
+
+            public bool IsOpen => _socket.State == WebSocketState.Open;
+
+            public async Task SendTextAsync(byte[] bytes, CancellationToken ct)
+            {
+                if (!IsOpen) return;
+                await _sendLock.WaitAsync(ct);
+                try
+                {
+                    if (IsOpen)
+                        await _socket.SendAsync(bytes, WebSocketMessageType.Text, true, ct);
+                }
+                finally
+                {
+                    _sendLock.Release();
+                }
+            }
+
+            public void EnqueueBinary(byte[] bytes, Action onDisconnect)
+            {
+                if (!IsOpen)
+                {
+                    onDisconnect();
+                    return;
+                }
+                Interlocked.Exchange(ref _pendingBinary, bytes);
+                if (Interlocked.CompareExchange(ref _binaryPumpActive, 1, 0) == 0)
+                {
+                    _ = DrainBinaryAsync(onDisconnect);
+                }
+            }
+
+            private async Task DrainBinaryAsync(Action onDisconnect)
+            {
+                try
+                {
+                    while (true)
+                    {
+                        var frame = Interlocked.Exchange(ref _pendingBinary, null);
+                        if (frame == null)
+                            break;
+
+                        if (!IsOpen)
+                        {
+                            onDisconnect();
+                            break;
+                        }
+
+                        await _sendLock.WaitAsync();
+                        try
+                        {
+                            if (!IsOpen)
+                            {
+                                onDisconnect();
+                                break;
+                            }
+                            await _socket.SendAsync(frame, WebSocketMessageType.Binary, true, CancellationToken.None);
+                        }
+                        finally
+                        {
+                            _sendLock.Release();
+                        }
+                    }
+                }
+                catch
+                {
+                    onDisconnect();
+                }
+                finally
+                {
+                    Interlocked.Exchange(ref _binaryPumpActive, 0);
+                    if (_pendingBinary != null && IsOpen &&
+                        Interlocked.CompareExchange(ref _binaryPumpActive, 1, 0) == 0)
+                    {
+                        _ = DrainBinaryAsync(onDisconnect);
+                    }
+                }
+            }
+
+            public async Task CloseSafeAsync(string reason)
+            {
+                if (!IsOpen) return;
+                try { await _socket.CloseAsync(WebSocketCloseStatus.NormalClosure, reason, CancellationToken.None); }
+                catch { /* ignore */ }
+            }
+
+            public void Dispose() => _sendLock.Dispose();
+        }
+
+        private readonly ConcurrentDictionary<Guid, ClientConnection> _sockets = new();
         private readonly SemaphoreSlim _inputLock = new(1, 1);
         private readonly BrowserSessionOptions _options;
         private readonly ILogger _logger;
         private byte[]? _lastFrame;
+        private float _lastMouseDownX = float.NaN;
+        private float _lastMouseDownY = float.NaN;
         private IElementHandle? _activeSelectHandle;
         private IFrame? _activeSelectFrame;
         private byte[]? _latestDownloadBytes;
@@ -632,7 +735,7 @@ public sealed class ApplicatorBrowserSessionService : IApplicatorBrowserSessionS
                 ["quality"] = Math.Clamp(_options.ScreencastQuality, 35, 95),
                 ["maxWidth"] = (int)Math.Round(_options.ViewportWidth * scaleFactor),
                 ["maxHeight"] = (int)Math.Round(_options.ViewportHeight * scaleFactor),
-                ["everyNthFrame"] = 2
+                ["everyNthFrame"] = 1
             });
         }
 
@@ -652,20 +755,20 @@ public sealed class ApplicatorBrowserSessionService : IApplicatorBrowserSessionS
                 pauseReason
             });
             var bytes = Encoding.UTF8.GetBytes(msg);
-            foreach (var (id, ws) in _sockets)
+            foreach (var (id, conn) in _sockets)
             {
-                if (ws.State != WebSocketState.Open)
+                if (!conn.IsOpen)
                 {
-                    _sockets.TryRemove(id, out _);
+                    if (_sockets.TryRemove(id, out var removed)) removed.Dispose();
                     continue;
                 }
                 try
                 {
-                    await ws.SendAsync(bytes, WebSocketMessageType.Text, true, CancellationToken.None);
+                    await conn.SendTextAsync(bytes, CancellationToken.None);
                 }
                 catch
                 {
-                    _sockets.TryRemove(id, out _);
+                    if (_sockets.TryRemove(id, out var removed)) removed.Dispose();
                 }
             }
         }
@@ -673,7 +776,8 @@ public sealed class ApplicatorBrowserSessionService : IApplicatorBrowserSessionS
         public async Task HandleWebSocketClientAsync(WebSocket socket, CancellationToken ct)
         {
             var clientId = Guid.NewGuid();
-            _sockets[clientId] = socket;
+            var conn = new ClientConnection(socket);
+            _sockets[clientId] = conn;
             Touch();
 
             try
@@ -685,11 +789,13 @@ public sealed class ApplicatorBrowserSessionService : IApplicatorBrowserSessionS
                     height = _options.ViewportHeight,
                     url = Page.Url
                 });
-                if (socket.State == WebSocketState.Open)
-                    await socket.SendAsync(Encoding.UTF8.GetBytes(metaMsg), WebSocketMessageType.Text, true, ct);
+                await conn.SendTextAsync(Encoding.UTF8.GetBytes(metaMsg), ct);
 
-                if (_lastFrame != null && socket.State == WebSocketState.Open)
-                    await socket.SendAsync(_lastFrame, WebSocketMessageType.Binary, true, ct);
+                if (_lastFrame != null)
+                    conn.EnqueueBinary(_lastFrame, () =>
+                    {
+                        if (_sockets.TryRemove(clientId, out var r)) r.Dispose();
+                    });
 
                 var buffer = new byte[16 * 1024];
                 while (socket.State == WebSocketState.Open && !ct.IsCancellationRequested)
@@ -709,33 +815,24 @@ public sealed class ApplicatorBrowserSessionService : IApplicatorBrowserSessionS
             catch (WebSocketException) { }
             finally
             {
-                _sockets.TryRemove(clientId, out _);
-                if (socket.State == WebSocketState.Open)
+                if (_sockets.TryRemove(clientId, out var removed))
                 {
-                    try { await socket.CloseAsync(WebSocketCloseStatus.NormalClosure, "Closed", CancellationToken.None); }
-                    catch { /* ignore */ }
+                    await removed.CloseSafeAsync("Closed");
+                    removed.Dispose();
                 }
             }
         }
 
-        private async Task BroadcastBinaryAsync(byte[] frameBytes)
+        private Task BroadcastBinaryAsync(byte[] frameBytes)
         {
-            foreach (var (id, ws) in _sockets)
+            foreach (var (id, conn) in _sockets)
             {
-                if (ws.State != WebSocketState.Open)
+                conn.EnqueueBinary(frameBytes, () =>
                 {
-                    _sockets.TryRemove(id, out _);
-                    continue;
-                }
-                try
-                {
-                    await ws.SendAsync(frameBytes, WebSocketMessageType.Binary, true, CancellationToken.None);
-                }
-                catch
-                {
-                    _sockets.TryRemove(id, out _);
-                }
+                    if (_sockets.TryRemove(id, out var r)) r.Dispose();
+                });
             }
+            return Task.CompletedTask;
         }
 
         private async Task DispatchInputCommandAsync(string json)
@@ -778,6 +875,8 @@ public sealed class ApplicatorBrowserSessionService : IApplicatorBrowserSessionS
                             var x = root.GetProperty("x").GetSingle();
                             var y = root.GetProperty("y").GetSingle();
                             var button = ParseMouseButton(root);
+                            _lastMouseDownX = x;
+                            _lastMouseDownY = y;
                             await Page.Mouse.MoveAsync(x, y);
                             await Page.Mouse.DownAsync(new MouseDownOptions { Button = button });
                             break;
@@ -788,7 +887,10 @@ public sealed class ApplicatorBrowserSessionService : IApplicatorBrowserSessionS
                             var x = root.GetProperty("x").GetSingle();
                             var y = root.GetProperty("y").GetSingle();
                             var button = ParseMouseButton(root);
-                            await Page.Mouse.MoveAsync(x, y);
+                            if (float.IsNaN(_lastMouseDownX) || Math.Abs(_lastMouseDownX - x) > 1f || Math.Abs(_lastMouseDownY - y) > 1f)
+                                await Page.Mouse.MoveAsync(x, y);
+                            _lastMouseDownX = float.NaN;
+                            _lastMouseDownY = float.NaN;
                             await Page.Mouse.UpAsync(new MouseUpOptions { Button = button });
                             if (button == MouseButton.Left)
                             {
@@ -809,6 +911,11 @@ public sealed class ApplicatorBrowserSessionService : IApplicatorBrowserSessionS
                             await Page.Mouse.WheelAsync(
                                 root.TryGetProperty("deltaX", out var dx) ? dx.GetSingle() : 0,
                                 root.TryGetProperty("deltaY", out var dy) ? dy.GetSingle() : 0);
+                            break;
+
+                        case "press":
+                            if (root.TryGetProperty("key", out var kp) && kp.GetString() is string keyPress && !string.IsNullOrEmpty(keyPress))
+                                await Page.Keyboard.PressAsync(keyPress);
                             break;
 
                         case "keydown":
@@ -859,6 +966,23 @@ public sealed class ApplicatorBrowserSessionService : IApplicatorBrowserSessionS
         private async Task TryEmitSelectMenuAsync(float x, float y)
         {
             await ClearPendingSelectAsync();
+
+            try
+            {
+                var mainHit = await Page.MainFrame.EvaluateAsync<string?>(@"([lx, ly]) => {
+                    const hit = document.elementFromPoint(lx, ly);
+                    if (hit && hit.tagName === 'IFRAME') return 'IFRAME';
+                    const active = document.activeElement;
+                    if ((hit && hit.tagName === 'SELECT') || (active && active.tagName === 'SELECT')) return 'SELECT';
+                    return null;
+                }", new object[] { x, y });
+                if (mainHit == null)
+                    return;
+            }
+            catch
+            {
+                // Fall back to frame scan if MainFrame check fails
+            }
 
             foreach (var frame in Page.Frames)
             {
@@ -936,20 +1060,20 @@ public sealed class ApplicatorBrowserSessionService : IApplicatorBrowserSessionS
                     });
                     var bytes = Encoding.UTF8.GetBytes(msg);
 
-                    foreach (var (id, ws) in _sockets)
+                    foreach (var (id, conn) in _sockets)
                     {
-                        if (ws.State != WebSocketState.Open)
+                        if (!conn.IsOpen)
                         {
-                            _sockets.TryRemove(id, out _);
+                            if (_sockets.TryRemove(id, out var removed)) removed.Dispose();
                             continue;
                         }
                         try
                         {
-                            await ws.SendAsync(bytes, WebSocketMessageType.Text, true, CancellationToken.None);
+                            await conn.SendTextAsync(bytes, CancellationToken.None);
                         }
                         catch
                         {
-                            _sockets.TryRemove(id, out _);
+                            if (_sockets.TryRemove(id, out var removed)) removed.Dispose();
                         }
                     }
                     return;
@@ -1040,13 +1164,10 @@ public sealed class ApplicatorBrowserSessionService : IApplicatorBrowserSessionS
         public async ValueTask DisposeAsync()
         {
             await ClearPendingSelectAsync();
-            foreach (var (_, ws) in _sockets)
+            foreach (var (_, conn) in _sockets)
             {
-                if (ws.State == WebSocketState.Open)
-                {
-                    try { await ws.CloseAsync(WebSocketCloseStatus.NormalClosure, "Session stopped", CancellationToken.None); }
-                    catch { /* ignore */ }
-                }
+                await conn.CloseSafeAsync("Session stopped");
+                conn.Dispose();
             }
             _sockets.Clear();
 
