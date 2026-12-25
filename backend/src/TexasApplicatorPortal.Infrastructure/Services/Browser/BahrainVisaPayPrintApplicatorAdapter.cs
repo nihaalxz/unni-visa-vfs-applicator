@@ -184,6 +184,19 @@ public sealed class BahrainVisaPayPrintApplicatorAdapter : IGuidedTargetAdapter
 
         if (hasBarrier)
         {
+            try
+            {
+                var captchaBox = page.Locator("#captchaInput, input[name='captchaInput']").First;
+                if (await captchaBox.CountAsync() > 0 && await captchaBox.IsVisibleAsync())
+                {
+                    await captchaBox.FocusAsync(new LocatorFocusOptions { Timeout = 1000 });
+                }
+            }
+            catch
+            {
+                // Focusing CAPTCHA is a convenience; operator can still click directly.
+            }
+
             return new AdapterStepOutcome(
                 ApplicatorStages.WaitingForHumanAction,
                 page.Url,

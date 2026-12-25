@@ -100,9 +100,10 @@
 	let frameCanvasEl = $state<HTMLCanvasElement | null>(null);
 	let frameCtx: CanvasRenderingContext2D | null = null;
 	let wsConnected = $state(false);
+	let hoverTracking = $state(false);
 	let wideBrowser = $state(false);
-	let remoteWidth = $state(1100);
-	let remoteHeight = $state(720);
+	let remoteWidth = $state(960);
+	let remoteHeight = $state(640);
 	let browserMode = $state<BrowserMode>('EmbeddedBrowser');
 	let pendingModeSwitch = $state<BrowserMode | null>(null);
 	let selectedApplicantId = $state<number | null>(null);
@@ -498,6 +499,7 @@
 	}
 
 	function handleMouseMove(e: MouseEvent) {
+		if (!hoverTracking) return;
 		const now = performance.now();
 		if (now - lastMouseMoveAt < 65) return;
 		const { x, y } = mapCoords(e.clientX, e.clientY);
@@ -1343,6 +1345,30 @@
 							>
 								Go
 							</button>
+							<button
+								type="button"
+								onclick={() => (hoverTracking = !hoverTracking)}
+								class="rounded-md border px-2.5 py-1.5 text-xs font-medium cursor-pointer {hoverTracking ? 'border-sky-300 bg-sky-50 text-sky-800' : 'border-slate-300 bg-white text-slate-600 hover:bg-slate-50'}"
+								title="Keep hover off on VPS to avoid cursor repaint lag; turn on only for hover menus"
+							>
+								Hover: {hoverTracking ? 'On' : 'Off'}
+							</button>
+						</form>
+
+						<form onsubmit={handleSendQuickText} class="flex items-center gap-2 rounded-md border border-slate-200 bg-slate-50 px-2.5 py-2">
+							<input
+								type="text"
+								bind:value={quickTypeText}
+								placeholder="Fast local input (type CAPTCHA or text here and press Enter to paste into focused remote field)..."
+								class="flex-1 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:border-sky-500"
+							/>
+							<button
+								type="submit"
+								class="inline-flex items-center gap-1 rounded-md bg-slate-800 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-700 cursor-pointer"
+							>
+								<Send class="w-3.5 h-3.5" />
+								Send Text
+							</button>
 						</form>
 					{/if}
 				</div>
@@ -1431,23 +1457,6 @@
 						{/if}
 					</div>
 
-					{#if wsConnected}
-						<form onsubmit={handleSendQuickText} class="p-2.5 bg-slate-900 border-t border-slate-800 flex items-center gap-2">
-							<input
-								type="text"
-								bind:value={quickTypeText}
-								placeholder="Paste or type text into the focused field inside the live screen..."
-								class="flex-1 rounded-md border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs text-white placeholder-slate-400 focus:outline-none focus:border-sky-500"
-							/>
-							<button
-								type="submit"
-								class="inline-flex items-center gap-1 rounded-md bg-slate-700 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-600 cursor-pointer"
-							>
-								<Send class="w-3.5 h-3.5" />
-								Send Text
-							</button>
-						</form>
-					{/if}
 				</div>
 			</div>
 			{/if}

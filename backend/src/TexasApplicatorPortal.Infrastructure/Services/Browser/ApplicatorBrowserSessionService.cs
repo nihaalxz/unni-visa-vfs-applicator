@@ -399,6 +399,8 @@ public sealed class ApplicatorBrowserSessionService : IApplicatorBrowserSessionS
                     "--no-sandbox",
                     "--disable-dev-shm-usage",
                     "--disable-gpu",
+                    "--disable-smooth-scrolling",
+                    "--blink-settings=prefersReducedMotion=1",
                     "--disable-background-timer-throttling",
                     "--disable-backgrounding-occluded-windows",
                     "--disable-renderer-backgrounding",
