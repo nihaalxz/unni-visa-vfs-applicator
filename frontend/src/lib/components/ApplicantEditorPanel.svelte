@@ -230,7 +230,21 @@
 		<div class="p-3 pt-2 border-t border-slate-200 bg-white grid grid-cols-2 sm:grid-cols-3 gap-2.5 text-sm">
 			<div>
 				<label for={`prefix-${applicant.id}`} class="block text-xs text-slate-600 mb-1">Prefix</label>
-				<input id={`prefix-${applicant.id}`} bind:value={edit.prefix} class="w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-sm" />
+				<input
+					id={`prefix-${applicant.id}`}
+					list={`prefix-options-${applicant.id}`}
+					bind:value={edit.prefix}
+					class="w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-sm"
+				/>
+				<datalist id={`prefix-options-${applicant.id}`}>
+					<option value="Mr."></option>
+					<option value="Mrs."></option>
+					<option value="Ms."></option>
+					<option value="Master"></option>
+					<option value="Miss"></option>
+					<option value="Dr."></option>
+					<option value="Prof."></option>
+				</datalist>
 			</div>
 			<div>
 				<label for={`fname-${applicant.id}`} class="block text-xs text-slate-600 mb-1">First Name *</label>
