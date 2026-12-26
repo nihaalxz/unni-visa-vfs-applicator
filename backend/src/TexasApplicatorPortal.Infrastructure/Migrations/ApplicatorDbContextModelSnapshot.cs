@@ -491,6 +491,85 @@ namespace TexasApplicatorPortal.Infrastructure.Migrations
                     b.ToTable("applicator_ocr_usage_logs", (string)null);
                 });
 
+            modelBuilder.Entity("TexasApplicatorPortal.Domain.Entities.ApplicatorPaymentCard", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("CardBrand")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<byte[]>("CardNonce")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("varbinary(24)");
+
+                    b.Property<byte[]>("CardTag")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("varbinary(24)");
+
+                    b.Property<string>("CardholderName")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("nvarchar(120)");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("CreatedBy")
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.Property<long?>("CreatedByUserId")
+                        .HasColumnType("bigint");
+
+                    b.Property<byte[]>("EncryptedCardNumber")
+                        .IsRequired()
+                        .HasMaxLength(512)
+                        .HasColumnType("varbinary(512)");
+
+                    b.Property<string>("ExpiryMonth")
+                        .IsRequired()
+                        .HasMaxLength(2)
+                        .HasColumnType("nvarchar(2)");
+
+                    b.Property<string>("ExpiryYear")
+                        .IsRequired()
+                        .HasMaxLength(4)
+                        .HasColumnType("nvarchar(4)");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("IsDefault")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Label")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("Last4")
+                        .IsRequired()
+                        .HasMaxLength(4)
+                        .HasColumnType("nvarchar(4)");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("IsActive", "IsDefault");
+
+                    b.ToTable("applicator_payment_cards", (string)null);
+                });
+
             modelBuilder.Entity("TexasApplicatorPortal.Domain.Entities.ApplicatorPreset", b =>
                 {
                     b.Property<long>("Id")

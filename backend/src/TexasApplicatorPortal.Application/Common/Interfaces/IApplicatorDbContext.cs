@@ -13,6 +13,7 @@ public interface IApplicatorDbContext
     DbSet<ApplicatorStepLog> StepLogs { get; }
     DbSet<ApplicatorOcrUsageLog> OcrUsageLogs { get; }
     DbSet<ApplicatorPreset> Presets { get; }
+    DbSet<ApplicatorPaymentCard> PaymentCards { get; }
     DbSet<ApplicatorExtensionPairing> ExtensionPairings { get; }
     DbSet<ApplicatorExtensionSession> ExtensionSessions { get; }
 

@@ -304,6 +304,32 @@ public sealed class DraftsController : ControllerBase
         }
     }
 
+    [HttpPost("{draftId:long}/session/fill-card")]
+    public async Task<ActionResult<FillPaymentCardResponse>> FillSessionCard(
+        long draftId,
+        [FromBody] FillPaymentCardRequest? request,
+        CancellationToken ct)
+    {
+        var (userId, role) = CurrentActor();
+        try
+        {
+            var result = await _browserService.FillPaymentCardAsync(draftId, userId, role, request?.CardId, ct);
+            return Ok(result);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return Forbid();
+        }
+        catch (KeyNotFoundException ex)
+        {
+            return NotFound(new { message = ex.Message });
+        }
+        catch (Exception ex) when (ex is InvalidOperationException || ex is ArgumentException)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
+    }
+
     [HttpPost("{draftId:long}/session/close")]
     public async Task<IActionResult> CloseSession(long draftId, CancellationToken ct)
     {

@@ -382,3 +382,41 @@ public sealed record PrintPendingVisaListResponse(
 );
 
 public sealed record PreparePrintDraftRequest(long? ApplicantId = null);
+
+public sealed record PaymentCardSummaryDto(
+    long Id,
+    string Label,
+    string CardholderName,
+    string MaskedCardNumber,
+    string Last4,
+    string CardBrand,
+    string ExpiryMonth,
+    string ExpiryYear,
+    bool IsDefault,
+    bool IsActive,
+    string? CreatedBy,
+    DateTime CreatedAtUtc,
+    DateTime UpdatedAtUtc
+);
+
+public sealed class UpsertPaymentCardRequest
+{
+    [Required, MaxLength(100)] public string Label { get; set; } = null!;
+    [Required, MaxLength(120)] public string CardholderName { get; set; } = null!;
+    [MaxLength(32)] public string? CardNumber { get; set; }
+    [Required, MaxLength(4)] public string ExpiryMonth { get; set; } = null!;
+    [Required, MaxLength(4)] public string ExpiryYear { get; set; } = null!;
+    public bool IsDefault { get; set; }
+}
+
+public sealed record FillPaymentCardRequest(long? CardId = null);
+
+public sealed record FillPaymentCardResponse(
+    long DraftId,
+    long CardId,
+    string CardLabel,
+    string MaskedCardNumber,
+    int FilledFieldCount,
+    IReadOnlyList<string> FilledFields,
+    string Message
+);

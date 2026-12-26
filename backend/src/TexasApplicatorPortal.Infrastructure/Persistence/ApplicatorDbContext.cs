@@ -17,6 +17,7 @@ public sealed class ApplicatorDbContext : DbContext, IApplicatorDbContext
     public DbSet<ApplicatorStepLog> StepLogs { get; set; } = null!;
     public DbSet<ApplicatorOcrUsageLog> OcrUsageLogs { get; set; } = null!;
     public DbSet<ApplicatorPreset> Presets { get; set; } = null!;
+    public DbSet<ApplicatorPaymentCard> PaymentCards { get; set; } = null!;
     public DbSet<ApplicatorExtensionPairing> ExtensionPairings { get; set; } = null!;
     public DbSet<ApplicatorExtensionSession> ExtensionSessions { get; set; } = null!;
 
@@ -198,6 +199,23 @@ public sealed class ApplicatorDbContext : DbContext, IApplicatorDbContext
                 .WithMany()
                 .HasForeignKey(e => e.OperatorUserId)
                 .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<ApplicatorPaymentCard>(b =>
+        {
+            b.ToTable("applicator_payment_cards");
+            b.HasKey(x => x.Id);
+            b.Property(x => x.Label).HasMaxLength(100).IsRequired();
+            b.Property(x => x.CardholderName).HasMaxLength(120).IsRequired();
+            b.Property(x => x.EncryptedCardNumber).HasMaxLength(512).IsRequired();
+            b.Property(x => x.CardNonce).HasMaxLength(24).IsRequired();
+            b.Property(x => x.CardTag).HasMaxLength(24).IsRequired();
+            b.Property(x => x.Last4).HasMaxLength(4).IsRequired();
+            b.Property(x => x.CardBrand).HasMaxLength(32).IsRequired();
+            b.Property(x => x.ExpiryMonth).HasMaxLength(2).IsRequired();
+            b.Property(x => x.ExpiryYear).HasMaxLength(4).IsRequired();
+            b.Property(x => x.CreatedBy).HasMaxLength(150);
+            b.HasIndex(x => new { x.IsActive, x.IsDefault });
         });
 
         base.OnModelCreating(modelBuilder);

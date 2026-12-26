@@ -80,8 +80,30 @@ public interface IApplicatorBrowserSessionService
     Task CloseSessionAsync(long draftId, long userId, string role, CancellationToken ct = default);
     Task AttachWebSocketAsync(long draftId, long userId, string role, WebSocket socket, CancellationToken ct);
     Task<BrowserSessionPdfResult> CapturePdfAsync(long draftId, long userId, string role, CancellationToken ct = default);
+    Task<FillPaymentCardResponse> FillPaymentCardAsync(long draftId, long userId, string role, long? cardId = null, CancellationToken ct = default);
     object GetDiagnosticsSnapshot();
 }
+
+public interface IPaymentCardService
+{
+    Task<IReadOnlyList<PaymentCardSummaryDto>> ListCardsAsync(bool includeInactive = false, CancellationToken ct = default);
+    Task<PaymentCardSummaryDto?> GetCardAsync(long id, CancellationToken ct = default);
+    Task<PaymentCardSummaryDto> CreateCardAsync(long actorUserId, string actorName, UpsertPaymentCardRequest request, CancellationToken ct = default);
+    Task<PaymentCardSummaryDto?> UpdateCardAsync(long id, string actorName, UpsertPaymentCardRequest request, CancellationToken ct = default);
+    Task<PaymentCardSummaryDto?> SetDefaultCardAsync(long id, CancellationToken ct = default);
+    Task<bool> DeactivateCardAsync(long id, CancellationToken ct = default);
+    Task<DecryptedPaymentCardForAutofill?> GetCardForAutofillAsync(long? cardId = null, CancellationToken ct = default);
+}
+
+public sealed record DecryptedPaymentCardForAutofill(
+    long Id,
+    string Label,
+    string CardholderName,
+    string CardNumber,
+    string ExpiryMonth,
+    string ExpiryYear,
+    string MaskedCardNumber
+);
 
 public interface ISalesVisaPrintQueueClient
 {

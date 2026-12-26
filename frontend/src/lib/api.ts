@@ -201,6 +201,32 @@ export interface ApplicatorPreset {
 	updatedAtUtc: string;
 }
 
+export interface PaymentCardSummary {
+	id: number;
+	label: string;
+	cardholderName: string;
+	maskedCardNumber: string;
+	last4: string;
+	cardBrand: string;
+	expiryMonth: string;
+	expiryYear: string;
+	isDefault: boolean;
+	isActive: boolean;
+	createdBy?: string | null;
+	createdAtUtc: string;
+	updatedAtUtc: string;
+}
+
+export interface FillPaymentCardResponse {
+	draftId: number;
+	cardId: number;
+	cardLabel: string;
+	maskedCardNumber: string;
+	filledFieldCount: number;
+	filledFields: string[];
+	message: string;
+}
+
 export interface CreateExtensionPairingResponse {
 	pairingId: number;
 	draftId: number;
@@ -518,6 +544,54 @@ export const api = {
 	closeSession: (draftId: number) =>
 		apiFetch<void>(`/api/drafts/${draftId}/session/close`, {
 			method: 'POST'
+		}),
+
+	listPaymentCards: (includeInactive = false) =>
+		apiFetch<PaymentCardSummary[]>(`/api/payment-cards${includeInactive ? '?includeInactive=true' : ''}`),
+
+	createPaymentCard: (payload: {
+		label: string;
+		cardholderName: string;
+		cardNumber: string;
+		expiryMonth: string;
+		expiryYear: string;
+		isDefault: boolean;
+	}) =>
+		apiFetch<PaymentCardSummary>('/api/payment-cards', {
+			method: 'POST',
+			body: JSON.stringify(payload)
+		}),
+
+	updatePaymentCard: (
+		id: number,
+		payload: {
+			label: string;
+			cardholderName: string;
+			cardNumber?: string | null;
+			expiryMonth: string;
+			expiryYear: string;
+			isDefault: boolean;
+		}
+	) =>
+		apiFetch<PaymentCardSummary>(`/api/payment-cards/${id}`, {
+			method: 'PUT',
+			body: JSON.stringify(payload)
+		}),
+
+	setDefaultPaymentCard: (id: number) =>
+		apiFetch<PaymentCardSummary>(`/api/payment-cards/${id}/set-default`, {
+			method: 'POST'
+		}),
+
+	deactivatePaymentCard: (id: number) =>
+		apiFetch<void>(`/api/payment-cards/${id}/deactivate`, {
+			method: 'POST'
+		}),
+
+	fillSessionCard: (draftId: number, cardId?: number | null) =>
+		apiFetch<FillPaymentCardResponse>(`/api/drafts/${draftId}/session/fill-card`, {
+			method: 'POST',
+			body: JSON.stringify({ cardId: cardId ?? null })
 		}),
 
 	listPrintPendingVisas: (search?: string) => {

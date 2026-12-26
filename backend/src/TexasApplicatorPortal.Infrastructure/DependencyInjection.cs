@@ -8,6 +8,7 @@ using TexasApplicatorPortal.Infrastructure.Persistence;
 using TexasApplicatorPortal.Infrastructure.Services.Auth;
 using TexasApplicatorPortal.Infrastructure.Services.Browser;
 using TexasApplicatorPortal.Infrastructure.Services.Ocr;
+using TexasApplicatorPortal.Infrastructure.Services.Payments;
 using TexasApplicatorPortal.Infrastructure.Services.Sales;
 
 namespace TexasApplicatorPortal.Infrastructure;
@@ -31,6 +32,7 @@ public static class DependencyInjection
         services.Configure<ExtensionOptions>(configuration.GetSection(ExtensionOptions.SectionName));
         services.Configure<JwtOptions>(configuration.GetSection(JwtOptions.SectionName));
         services.Configure<SalesPortalOptions>(configuration.GetSection(SalesPortalOptions.SectionName));
+        services.Configure<PaymentCardOptions>(configuration.GetSection(PaymentCardOptions.SectionName));
 
         services.AddHttpClient("DedicatedPassportOcr");
         services.AddHttpClient(SalesPortalPrintQueueClient.HttpClientName);
@@ -41,6 +43,7 @@ public static class DependencyInjection
         services.AddScoped<IPrintPendingService, PrintPendingService>();
         services.AddScoped<IDraftService, DraftService>();
         services.AddScoped<IPresetService, PresetService>();
+        services.AddScoped<IPaymentCardService, PaymentCardService>();
         services.AddScoped<IExtensionAuthService, ExtensionAuthService>();
 
         services.AddSingleton<IGuidedTargetAdapter, BahrainVisaApplicatorAdapter>();

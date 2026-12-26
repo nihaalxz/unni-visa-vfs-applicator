@@ -43,9 +43,12 @@
 		applicant: ApplicatorApplicant;
 		edit: ApplicantEditBuffer;
 		isSaudiVfs: boolean;
+		targetType?: string;
 		isDirty: boolean;
 		saving?: boolean;
 		uploadingExtraPage?: boolean;
+		externalRef?: string;
+		onExternalRefChange?: (val: string) => void;
 		draftDefaults: {
 			portOfEntry?: string | null;
 			purposeOfVisit?: string | null;
@@ -64,9 +67,12 @@
 		applicant,
 		edit,
 		isSaudiVfs,
+		targetType = '',
 		isDirty,
 		saving = false,
 		uploadingExtraPage = false,
+		externalRef = '',
+		onExternalRefChange,
 		draftDefaults,
 		onMarkDirty,
 		onSaveProgress,
@@ -74,6 +80,8 @@
 		onDelete,
 		onUploadExtraPage
 	}: Props = $props();
+
+	const isPrintAndPay = $derived(targetType === 'BahrainVisaPayPrint');
 
 	let validationErrors = $state<string[]>([]);
 
@@ -91,15 +99,17 @@
 	function validateBeforeVerify(): boolean {
 		const errs: string[] = [];
 		const isoRe = /^\d{4}-\d{2}-\d{2}$/;
-		if (!edit.firstName.trim()) errs.push('First Name is required.');
-		if (!edit.lastName.trim()) errs.push('Family / Last Name is required.');
 		if (!edit.passportNumber.trim()) errs.push('Passport Number is required.');
 		if (!isoRe.test(edit.dateOfBirth.trim())) errs.push('Date of Birth (YYYY-MM-DD) is required.');
-		if (!isoRe.test(edit.expiryDate.trim())) errs.push('Passport Expiry Date (YYYY-MM-DD) is required.');
-		if (edit.issueDate.trim() && !isoRe.test(edit.issueDate.trim())) {
-			errs.push('Passport Issue Date must be YYYY-MM-DD.');
+		if (!isPrintAndPay) {
+			if (!edit.nationality.trim()) errs.push('Nationality is required.');
+			if (!edit.firstName.trim()) errs.push('First Name is required.');
+			if (!edit.lastName.trim()) errs.push('Family / Last Name is required.');
+			if (!isoRe.test(edit.expiryDate.trim())) errs.push('Passport Expiry Date (YYYY-MM-DD) is required.');
+			if (edit.issueDate.trim() && !isoRe.test(edit.issueDate.trim())) {
+				errs.push('Passport Issue Date must be YYYY-MM-DD.');
+			}
 		}
-		if (!edit.nationality.trim()) errs.push('Nationality is required.');
 		validationErrors = errs;
 		return errs.length === 0;
 	}
@@ -177,8 +187,62 @@
 		</div>
 	{/if}
 
-	<!-- 3. Personal Information -->
-	<details open class="rounded-md border border-slate-200 bg-slate-50/50">
+	{#if isPrintAndPay}
+		<!-- Print & Pay Visa: Compact 2x2 grid (Govt Ref No., Passport No. | Date of Birth, Save/Verify) -->
+		<div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end text-xs">
+			<div>
+				<label for="d-extref" class="block text-[11px] font-medium text-slate-600 mb-0.5">Govt Application Ref No.</label>
+				<input
+					id="d-extref"
+					value={externalRef}
+					oninput={(e) => onExternalRefChange?.(e.currentTarget.value)}
+					placeholder="e.g. 9583466"
+					class="w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-xs font-mono"
+				/>
+			</div>
+			<div>
+				<div class="flex items-center justify-between gap-1 mb-0.5">
+					<label for={`pp-${applicant.id}`} class="text-[11px] font-medium text-slate-600">Passport No. *</label>
+					{#if provenanceLabel('passportNumber')}
+						<span class="rounded-full border px-1.5 text-[10px] {provenanceClass(provenanceLabel('passportNumber'))}">{provenanceLabel('passportNumber')}</span>
+					{/if}
+				</div>
+				<input id={`pp-${applicant.id}`} bind:value={edit.passportNumber} class="w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-xs font-mono" />
+			</div>
+			<div>
+				<div class="flex items-center justify-between gap-1 mb-0.5">
+					<label for={`dob-${applicant.id}`} class="text-[11px] font-medium text-slate-600">Date of Birth *</label>
+					{#if provenanceLabel('dateOfBirth')}
+						<span class="rounded-full border px-1.5 text-[10px] {provenanceClass(provenanceLabel('dateOfBirth'))}">{provenanceLabel('dateOfBirth')}</span>
+					{/if}
+				</div>
+				<input id={`dob-${applicant.id}`} type="date" bind:value={edit.dateOfBirth} class="w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-xs" />
+			</div>
+			<div class="flex items-center justify-end gap-2">
+				<button
+					type="button"
+					disabled={saving}
+					onclick={handleSaveClick}
+					title="Save Progress"
+					class="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 cursor-pointer"
+				>
+					<Save class="w-3.5 h-3.5" />
+					{saving ? 'Saving...' : 'Save'}
+				</button>
+				<button
+					type="button"
+					disabled={saving}
+					onclick={handleVerifyClick}
+					class="inline-flex items-center gap-1 rounded-md bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800 cursor-pointer whitespace-nowrap"
+				>
+					<CheckCircle2 class="w-3.5 h-3.5" />
+					{saving ? 'Saving...' : 'Verify'}
+				</button>
+			</div>
+		</div>
+	{:else}
+		<!-- 3. Personal Information -->
+		<details open class="rounded-md border border-slate-200 bg-slate-50/50">
 		<summary class="px-3 py-2 text-xs font-semibold text-slate-900 cursor-pointer select-none flex items-center justify-between">
 			<span>3. Personal Information</span>
 			<span class="text-[11px] font-normal text-slate-600">Required: Name, Gender, DOB, Nationality</span>
@@ -430,26 +494,29 @@
 			</div>
 		</div>
 	</details>
+	{/if}
 
-	<div class="flex flex-wrap items-center justify-end gap-2 pt-1">
-		<button
-			type="button"
-			disabled={saving}
-			onclick={handleSaveClick}
-			class="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 cursor-pointer"
-		>
-			<Save class="w-3.5 h-3.5" />
-			{saving ? 'Saving...' : 'Save Progress'}
-		</button>
+	{#if !isPrintAndPay}
+		<div class="flex flex-wrap items-center justify-end gap-2 pt-1">
+			<button
+				type="button"
+				disabled={saving}
+				onclick={handleSaveClick}
+				class="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 cursor-pointer"
+			>
+				<Save class="w-3.5 h-3.5" />
+				{saving ? 'Saving...' : 'Save Progress'}
+			</button>
 
-		<button
-			type="button"
-			disabled={saving}
-			onclick={handleVerifyClick}
-			class="inline-flex items-center gap-1.5 rounded-md bg-emerald-700 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800 cursor-pointer"
-		>
-			<CheckCircle2 class="w-3.5 h-3.5" />
-			{saving ? 'Saving...' : 'Confirm & Verify'}
-		</button>
-	</div>
+			<button
+				type="button"
+				disabled={saving}
+				onclick={handleVerifyClick}
+				class="inline-flex items-center gap-1.5 rounded-md bg-emerald-700 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800 cursor-pointer"
+			>
+				<CheckCircle2 class="w-3.5 h-3.5" />
+				{saving ? 'Saving...' : 'Confirm & Verify'}
+			</button>
+		</div>
+	{/if}
 </div>

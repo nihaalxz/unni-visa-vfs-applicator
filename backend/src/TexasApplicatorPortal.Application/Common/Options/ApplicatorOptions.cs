@@ -116,3 +116,9 @@ public sealed class SalesPortalOptions
     public string? ApiKey { get; set; }
     public int TimeoutSeconds { get; set; } = 15;
 }
+
+public sealed class PaymentCardOptions
+{
+    public const string SectionName = "PaymentCards";
+    public string? EncryptionKey { get; set; }
+}

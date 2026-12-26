@@ -3,6 +3,7 @@
 	import { page } from '$app/stores';
 	import {
 		api,
+		getStoredUser,
 		getToken,
 		stageBadgeClass,
 		stageLabel,
@@ -11,7 +12,8 @@
 		type ApplicatorApplicant,
 		type ApplicatorDraftDetail,
 		type ApplicatorPreset,
-		type BrowserMode
+		type BrowserMode,
+		type PaymentCardSummary
 	} from '$lib/api';
 	import {
 		computeTasheerReadiness,
@@ -46,7 +48,10 @@
 		Send,
 		Maximize2,
 		Minimize2,
-		Printer
+		Printer,
+		Eye,
+		Download,
+		X
 	} from 'lucide-svelte';
 
 	const draftId = $derived(Number($page.params.id));
@@ -64,6 +69,10 @@
 	let applyingPreset = $state(false);
 	let presets = $state<ApplicatorPreset[]>([]);
 	let selectedPresetId = $state('');
+	let paymentCards = $state<PaymentCardSummary[]>([]);
+	let selectedCardId = $state<number | null>(null);
+	let fillingCard = $state(false);
+	const isAdmin = $derived(getStoredUser()?.role === 'Admin');
 
 	// Editable draft fields
 	let customerEmail = $state('');
@@ -115,9 +124,25 @@
 	let diagRefreshTimer: ReturnType<typeof setInterval> | null = null;
 	let lastFeedbackAckAt = 0;
 	let lastFeedbackSeq = 0;
-	let wideBrowser = $state(false);
+	let wideBrowser = $state(true);
 	let remoteWidth = $state(960);
 	let remoteHeight = $state(640);
+	let viewingPassport = $state(false);
+	let passportPreview = $state<{
+		url: string;
+		fileName: string;
+		contentType: string;
+		isPdf: boolean;
+	} | null>(null);
+	let inlinePassportLoading = $state(false);
+	let inlinePassportError = $state('');
+	let inlinePassportPreview = $state<{
+		url: string;
+		fileName: string;
+		contentType: string;
+		isPdf: boolean;
+	} | null>(null);
+	let inlinePassportKey = '';
 
 	const diagnostics = new RemoteDiagnosticsTracker();
 	const quickTracker = new QuickInputTracker();
@@ -350,11 +375,16 @@
 		loading = true;
 		errorMsg = '';
 		try {
-			const [data, presetList] = await Promise.all([
+			const [data, presetList, cardList] = await Promise.all([
 				api.getDraft(draftId),
-				api.listPresets().catch(() => [] as ApplicatorPreset[])
+				api.listPresets().catch(() => [] as ApplicatorPreset[]),
+				api.listPaymentCards().catch(() => [] as PaymentCardSummary[])
 			]);
 			presets = presetList;
+			paymentCards = cardList;
+			if (cardList.length > 0 && (!selectedCardId || !cardList.some((c) => c.id === selectedCardId))) {
+				selectedCardId = (cardList.find((c) => c.isDefault) ?? cardList[0]).id;
+			}
 			syncFormState(data, { forceDraft: true, syncMode: true });
 			const autoStartRequested = $page.url.searchParams.get('autostart') === '1';
 			if (browserMode === 'EmbeddedBrowser' && data.hasActiveBrowserSession) {
@@ -758,11 +788,36 @@
 				isHumanVerified: verify,
 				confirmIdentityReverification: verify
 			});
+			const nextRef = externalReferenceNoField.trim() || null;
+			if (draft?.targetType === 'BahrainVisaPayPrint' && nextRef !== (draft.externalReferenceNo ?? null)) {
+				await api.updateDraft(draftId, {
+					customerEmail,
+					customerPhone,
+					visaCategory,
+					vfsCenter,
+					travelDate: travelDate || null,
+					hotelOrHostAddress,
+					externalReferenceNo: nextRef,
+					notes,
+					applicationCountryCode,
+					visaType,
+					entryCount,
+					visaValidity,
+					applicationFor,
+					saudiMission,
+					portOfEntry,
+					purposeOfVisit,
+					transportMode,
+					invitationNumber,
+					sponsorIdentificationNumber
+				});
+				dirtyDraftDetails = false;
+			}
 			const refreshed = await api.getDraft(draftId);
 			syncFormState(refreshed, { forceApplicants: [app.id] });
 			successBanner = updated.isHumanVerified
-				? `Confirmed & verified details for ${edit.firstName} ${edit.lastName}.`
-				: `Saved progress for ${edit.firstName} ${edit.lastName}. Click Confirm & Verify before extension use.`;
+				? `Confirmed & verified details for ${edit.firstName || updated.passportNumber || 'applicant'} ${edit.lastName || ''}.`.trim()
+				: `Saved progress for ${edit.firstName || updated.passportNumber || 'applicant'}.`;
 		} catch (err) {
 			errorMsg = err instanceof Error ? err.message : 'Failed to update applicant.';
 		} finally {
@@ -935,11 +990,105 @@
 		}
 	}
 
+	async function handleFillCard() {
+		if (paymentCards.length === 0) return;
+		fillingCard = true;
+		errorMsg = '';
+		successBanner = '';
+		try {
+			const targetCardId = selectedCardId ?? (paymentCards.find((c) => c.isDefault) ?? paymentCards[0]).id;
+			const res = await api.fillSessionCard(draftId, targetCardId);
+			await refreshDraftOnly();
+			successBanner = res.message;
+		} catch (err) {
+			errorMsg = err instanceof Error ? err.message : 'Unable to autofill payment card details.';
+		} finally {
+			fillingCard = false;
+		}
+	}
+
+	function closePassportPreview() {
+		if (passportPreview) {
+			URL.revokeObjectURL(passportPreview.url);
+			passportPreview = null;
+		}
+	}
+
+	async function handleViewPassport(app: ApplicatorApplicant) {
+		if (!app.passportFileName) return;
+		viewingPassport = true;
+		errorMsg = '';
+		try {
+			const { blob, fileName, contentType } = await api.downloadPassport(draftId, app.id);
+			closePassportPreview();
+			const url = URL.createObjectURL(blob);
+			const isPdf =
+				contentType.toLowerCase().includes('pdf') ||
+				fileName.toLowerCase().endsWith('.pdf');
+			passportPreview = { url, fileName, contentType, isPdf };
+		} catch (err) {
+			errorMsg = err instanceof Error ? err.message : 'Unable to load passport preview.';
+		} finally {
+			viewingPassport = false;
+		}
+	}
+
+	function clearInlinePassportPreview() {
+		if (inlinePassportPreview) {
+			URL.revokeObjectURL(inlinePassportPreview.url);
+			inlinePassportPreview = null;
+		}
+		inlinePassportError = '';
+	}
+
+	async function loadInlinePassport(dId: number, appId: number, expectedKey: string) {
+		inlinePassportLoading = true;
+		inlinePassportError = '';
+		try {
+			const { blob, fileName, contentType } = await api.downloadPassport(dId, appId);
+			const url = URL.createObjectURL(blob);
+			if (inlinePassportKey !== expectedKey) {
+				URL.revokeObjectURL(url);
+				return;
+			}
+			clearInlinePassportPreview();
+			const isPdf =
+				contentType.toLowerCase().includes('pdf') ||
+				fileName.toLowerCase().endsWith('.pdf');
+			inlinePassportPreview = { url, fileName, contentType, isPdf };
+		} catch (err) {
+			if (inlinePassportKey === expectedKey) {
+				inlinePassportError = err instanceof Error ? err.message : 'Unable to load passport preview.';
+			}
+		} finally {
+			if (inlinePassportKey === expectedKey) {
+				inlinePassportLoading = false;
+			}
+		}
+	}
+
+	$effect(() => {
+		if (draft?.targetType !== 'BahrainVisaPayPrint' || !activeApplicant?.passportFileName) {
+			if (inlinePassportKey !== '') {
+				inlinePassportKey = '';
+				clearInlinePassportPreview();
+			}
+			return;
+		}
+		const nextKey = `${draft.id}:${activeApplicant.id}:${activeApplicant.passportFileName}`;
+		if (nextKey !== inlinePassportKey) {
+			inlinePassportKey = nextKey;
+			void loadInlinePassport(draft.id, activeApplicant.id, nextKey);
+		}
+	});
+
 	onMount(() => {
 		loadDraft();
 	});
 
 	onDestroy(() => {
+		clearInlinePassportPreview();
+		closePassportPreview();
 		disconnectWebSocket(true);
 		canvasRenderer.destroy();
 	});
@@ -1042,76 +1191,93 @@
 			Loading application studio...
 		</div>
 	{:else}
-		<div class="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
-			<!-- Left column: Readiness + 8 Collapsible Sections (Settings, Sponsor, Applicant 3-8) + Log -->
-			<div class="{wideBrowser && browserMode === 'EmbeddedBrowser' ? 'xl:col-span-12 order-2 grid grid-cols-1 lg:grid-cols-3 gap-0 divide-y lg:divide-y-0 lg:divide-x divide-slate-200' : 'xl:col-span-5 divide-y divide-slate-200'} bg-white border border-slate-200 rounded-lg">
-				{#if activeReadiness && draft.targetType === 'SaudiVfs'}
-					<section class="p-4 bg-slate-50/70 space-y-2">
-						<div class="flex flex-wrap items-center justify-between gap-2">
-							<span class="text-xs font-semibold text-slate-900">Pre-Booking Readiness (20-min Hold Prep)</span>
-							{#if activeReadiness.isReadyForBooking}
-								<span class="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[11px] font-medium text-emerald-800">
-									<CheckCircle2 class="w-3 h-3" />
-									Ready for Booking
-								</span>
-							{:else}
-								<span class="inline-flex items-center gap-1 rounded-full bg-amber-50 border border-amber-200 px-2 py-0.5 text-[11px] font-medium text-amber-800">
-									<AlertTriangle class="w-3 h-3" />
-									{activeReadiness.missingCount} Missing Field{activeReadiness.missingCount === 1 ? '' : 's'}
-								</span>
-							{/if}
-						</div>
-						{#if !activeReadiness.isReadyForBooking}
-							<p class="text-[11px] text-slate-600">
-								Missing: {activeReadiness.missingFields.slice(0, 8).join(', ')}{activeReadiness.missingFields.length > 8 ? ` (+${activeReadiness.missingFields.length - 8} more)` : ''}.
-							</p>
+		<!-- 1. Application Settings: Horizontal Wide Card Above (moved inside Print & Pay bar when BahrainVisaPayPrint) -->
+		{#if draft.targetType !== 'BahrainVisaPayPrint'}
+		<section class="bg-white border border-slate-200 rounded-lg p-4 space-y-3" data-section="application-settings">
+			{#if activeReadiness && draft.targetType === 'SaudiVfs'}
+				<div class="rounded-md border border-slate-200 bg-slate-50/80 px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+					<div class="flex flex-wrap items-center gap-2">
+						<span class="text-xs font-semibold text-slate-900">Pre-Booking Readiness (20-min Hold Prep)</span>
+						{#if activeReadiness.isReadyForBooking}
+							<span class="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[11px] font-medium text-emerald-800">
+								<CheckCircle2 class="w-3 h-3" />
+								Ready for Booking
+							</span>
+						{:else}
+							<span class="inline-flex items-center gap-1 rounded-full bg-amber-50 border border-amber-200 px-2 py-0.5 text-[11px] font-medium text-amber-800">
+								<AlertTriangle class="w-3 h-3" />
+								{activeReadiness.missingCount} Missing Field{activeReadiness.missingCount === 1 ? '' : 's'}
+							</span>
 						{/if}
-					</section>
+					</div>
+					{#if !activeReadiness.isReadyForBooking}
+						<p class="text-[11px] text-slate-600">
+							Missing: {activeReadiness.missingFields.slice(0, 8).join(', ')}{activeReadiness.missingFields.length > 8 ? ` (+${activeReadiness.missingFields.length - 8} more)` : ''}.
+						</p>
+					{/if}
+				</div>
+			{/if}
+
+			<details open class="space-y-3">
+				<summary class="text-sm font-semibold text-slate-900 cursor-pointer select-none flex flex-wrap items-center justify-between gap-2">
+					<span>1. Application Settings</span>
+					<div class="flex flex-wrap items-center gap-2">
+						{#if draft.appliedPresetName}
+							<span class="rounded-full bg-slate-100 border border-slate-200 px-2 py-0.5 text-[11px] font-normal text-slate-700">
+								Preset: {draft.appliedPresetName}
+							</span>
+						{/if}
+					</div>
+				</summary>
+
+				{#if presets.filter((p) => p.isActive && p.targetType === draft?.targetType).length > 0}
+					<div class="flex flex-wrap items-center gap-2 pt-1">
+						<select
+							bind:value={selectedPresetId}
+							aria-label="Select application preset"
+							class="w-full sm:w-auto sm:min-w-[260px] rounded-md border border-slate-300 px-2.5 py-1.5 text-xs bg-white"
+						>
+							<option value="">Choose preset to apply...</option>
+							{#each presets.filter((p) => p.isActive && p.targetType === draft?.targetType) as p (p.id)}
+								<option value={String(p.id)}>{p.name}{p.isDefault ? ' (Default)' : ''}</option>
+							{/each}
+						</select>
+						<button
+							type="button"
+							disabled={!selectedPresetId || applyingPreset}
+							onclick={handleApplyPreset}
+							class="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-50 cursor-pointer"
+						>
+							{applyingPreset ? 'Applying...' : 'Apply Preset'}
+						</button>
+					</div>
 				{/if}
 
-				<!-- 1. Application Settings & Presets -->
-				<section class="p-4">
-					<details open class="space-y-3">
-						<summary class="text-sm font-semibold text-slate-900 cursor-pointer select-none flex items-center justify-between">
-							<span>1. Application Settings</span>
-							{#if draft.appliedPresetName}
-								<span class="rounded-full bg-slate-100 border border-slate-200 px-2 py-0.5 text-[11px] font-normal text-slate-700">
-									Preset: {draft.appliedPresetName}
-								</span>
-							{/if}
-						</summary>
-
-						{#if presets.filter((p) => p.isActive && p.targetType === draft?.targetType).length > 0}
-							<div class="flex flex-wrap items-center gap-2 pt-2">
-								<select
-									bind:value={selectedPresetId}
-									aria-label="Select application preset"
-									class="flex-1 min-w-[180px] rounded-md border border-slate-300 px-2.5 py-1.5 text-xs bg-white"
-								>
-									<option value="">Choose preset to apply...</option>
-									{#each presets.filter((p) => p.isActive && p.targetType === draft?.targetType) as p (p.id)}
-										<option value={String(p.id)}>{p.name}{p.isDefault ? ' (Default)' : ''}</option>
-									{/each}
-								</select>
-								<button
-									type="button"
-									disabled={!selectedPresetId || applyingPreset}
-									onclick={handleApplyPreset}
-									class="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-50 cursor-pointer"
-								>
-									{applyingPreset ? 'Applying...' : 'Apply Preset'}
-								</button>
+				<form
+					onsubmit={handleSaveDraftDetails}
+					oninput={() => (dirtyDraftDetails = true)}
+					onchange={() => (dirtyDraftDetails = true)}
+					class="text-sm pt-1"
+				>
+					{#if draft.targetType === 'BahrainVisaPayPrint'}
+						<div class="flex flex-wrap items-end gap-3">
+							<div class="flex-1 min-w-[240px] max-w-md">
+								<label for="d-extref" class="block text-xs text-slate-600 mb-1">Govt Application Reference Number</label>
+								<input id="d-extref" bind:value={externalReferenceNoField} placeholder="e.g. 9583466" class="w-full rounded-md border border-slate-300 px-2.5 py-1.5 font-mono" />
 							</div>
-						{/if}
-
-						<form
-							onsubmit={handleSaveDraftDetails}
-							oninput={() => (dirtyDraftDetails = true)}
-							onchange={() => (dirtyDraftDetails = true)}
-							class="space-y-3 text-sm pt-2"
-						>
+							<button
+								type="submit"
+								disabled={savingDraft}
+								class="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 cursor-pointer shrink-0"
+							>
+								<Save class="w-3.5 h-3.5" />
+								{savingDraft ? 'Saving...' : 'Save Application Settings'}
+							</button>
+						</div>
+					{:else}
+						<div class="space-y-3">
 							{#if draft.targetType === 'SaudiVfs'}
-								<div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+								<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
 									<div>
 										<label for="d-country" class="block text-xs text-slate-600 mb-1">Country *</label>
 										<input id="d-country" bind:value={applicationCountryCode} placeholder="Bahrain" class="w-full rounded-md border border-slate-300 px-2.5 py-1.5" />
@@ -1152,9 +1318,17 @@
 										<label for="d-purp" class="block text-xs text-slate-600 mb-1">Default Purpose of Visit *</label>
 										<input id="d-purp" bind:value={purposeOfVisit} class="w-full rounded-md border border-slate-300 px-2.5 py-1.5" />
 									</div>
+									<div>
+										<label for="d-email" class="block text-xs text-slate-600 mb-1">Fallback Contact Email</label>
+										<input id="d-email" type="email" bind:value={customerEmail} class="w-full rounded-md border border-slate-300 px-2.5 py-1.5" />
+									</div>
+									<div>
+										<label for="d-phone" class="block text-xs text-slate-600 mb-1">Fallback Contact Phone</label>
+										<input id="d-phone" bind:value={customerPhone} class="w-full rounded-md border border-slate-300 px-2.5 py-1.5" />
+									</div>
 								</div>
 							{:else}
-								<div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+								<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
 									<div>
 										<label for="d-cat" class="block text-xs text-slate-600 mb-1">Visa Category</label>
 										<input id="d-cat" bind:value={visaCategory} class="w-full rounded-md border border-slate-300 px-2.5 py-1.5" />
@@ -1163,31 +1337,28 @@
 										<label for="d-tdate" class="block text-xs text-slate-600 mb-1">Travel Date</label>
 										<input id="d-tdate" type="date" bind:value={travelDate} class="w-full rounded-md border border-slate-300 px-2.5 py-1.5" />
 									</div>
-									{#if draft.targetType === 'BahrainVisaCheck' || draft.targetType === 'BahrainVisaPayPrint'}
-										<div class="sm:col-span-2">
+									{#if draft.targetType === 'BahrainVisaCheck'}
+										<div>
 											<label for="d-extref" class="block text-xs text-slate-600 mb-1">Govt Application Reference Number</label>
 											<input id="d-extref" bind:value={externalReferenceNoField} placeholder="e.g. 9583466" class="w-full rounded-md border border-slate-300 px-2.5 py-1.5 font-mono" />
 										</div>
 									{/if}
-									<div class="sm:col-span-2">
+									<div>
 										<label for="d-host" class="block text-xs text-slate-600 mb-1">Bahrain Hotel / Host Address</label>
 										<input id="d-host" bind:value={hotelOrHostAddress} class="w-full rounded-md border border-slate-300 px-2.5 py-1.5" />
+									</div>
+									<div>
+										<label for="d-email" class="block text-xs text-slate-600 mb-1">Fallback Contact Email</label>
+										<input id="d-email" type="email" bind:value={customerEmail} class="w-full rounded-md border border-slate-300 px-2.5 py-1.5" />
+									</div>
+									<div>
+										<label for="d-phone" class="block text-xs text-slate-600 mb-1">Fallback Contact Phone</label>
+										<input id="d-phone" bind:value={customerPhone} class="w-full rounded-md border border-slate-300 px-2.5 py-1.5" />
 									</div>
 								</div>
 							{/if}
 
-							<div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-								<div>
-									<label for="d-email" class="block text-xs text-slate-600 mb-1">Fallback Contact Email</label>
-									<input id="d-email" type="email" bind:value={customerEmail} class="w-full rounded-md border border-slate-300 px-2.5 py-1.5" />
-								</div>
-								<div>
-									<label for="d-phone" class="block text-xs text-slate-600 mb-1">Fallback Contact Phone</label>
-									<input id="d-phone" bind:value={customerPhone} class="w-full rounded-md border border-slate-300 px-2.5 py-1.5" />
-								</div>
-							</div>
-
-							<div class="flex justify-end pt-1">
+							<div class="flex justify-end">
 								<button
 									type="submit"
 									disabled={savingDraft}
@@ -1197,12 +1368,285 @@
 									{savingDraft ? 'Saving...' : 'Save Application Settings'}
 								</button>
 							</div>
-						</form>
-					</details>
+						</div>
+					{/if}
+				</form>
+			</details>
+		</section>
+		{/if}
+
+		<!-- Main Workspace Grid: Centered Live Browser (or Local Workspace) + Compact Applicants/Sponsor -->
+		<div class="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+			<!-- Applicants & Sponsor Details Panel -->
+			{#if draft.targetType === 'BahrainVisaPayPrint'}
+				<section
+					data-section="applicants-panel"
+					class="{browserMode === 'EmbeddedBrowser' && wideBrowser
+						? 'xl:col-span-12 order-1 w-full'
+						: 'xl:col-span-5 order-1'} bg-white border border-slate-200 rounded-lg px-4 py-3"
+				>
+					<div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+						<!-- Left: Compact 2x2 prefilled info (Govt Ref No., Passport No., DOB, Save/Verify) -->
+						<div class="lg:col-span-7 min-w-0 space-y-2 flex flex-col justify-center">
+							<div class="flex flex-wrap items-center gap-2">
+								<h2 class="text-xs font-semibold text-slate-900 uppercase tracking-wide">Applicant & Reference Info</h2>
+								{#if draft.applicants.length > 1}
+									<div class="flex flex-wrap items-center gap-1" role="tablist" aria-label="Edit applicant">
+										{#each draft.applicants as app, idx (app.id)}
+											<button
+												type="button"
+												role="tab"
+												aria-selected={app.id === activeApplicant?.id}
+												onclick={() => (selectedApplicantId = app.id)}
+												class="rounded border px-2 py-0.5 text-[11px] font-semibold cursor-pointer {app.id === activeApplicant?.id
+													? 'border-sky-700 bg-sky-700 text-white'
+													: 'border-slate-300 bg-white text-slate-800 hover:bg-slate-50'}"
+											>
+												#{idx + 1}
+											</button>
+										{/each}
+									</div>
+								{/if}
+							</div>
+
+							{#if draft.applicants.length === 0}
+								<form
+									onsubmit={handleSaveDraftDetails}
+									oninput={() => (dirtyDraftDetails = true)}
+									class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end"
+								>
+									<div>
+										<label for="d-extref" class="block text-[11px] font-medium text-slate-600 mb-0.5">Govt Application Ref No.</label>
+										<input id="d-extref" bind:value={externalReferenceNoField} placeholder="e.g. 9583466" class="w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-xs font-mono" />
+									</div>
+									<div>
+										<button
+											type="submit"
+											disabled={savingDraft}
+											class="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 cursor-pointer"
+										>
+											<Save class="w-3.5 h-3.5" />
+											{savingDraft ? 'Saving...' : 'Save'}
+										</button>
+									</div>
+								</form>
+							{:else if activeApplicant && edits[activeApplicant.id]}
+								<ApplicantEditorPanel
+									applicant={activeApplicant}
+									edit={edits[activeApplicant.id]}
+									isSaudiVfs={false}
+									targetType={draft.targetType}
+									isDirty={dirtyApplicantIds.has(activeApplicant.id)}
+									saving={savingApplicantId === activeApplicant.id || savingDraft}
+									uploadingExtraPage={uploadingExtraPageFor === activeApplicant.id}
+									externalRef={externalReferenceNoField}
+									onExternalRefChange={(val) => {
+										externalReferenceNoField = val;
+										dirtyDraftDetails = true;
+									}}
+									draftDefaults={{
+										portOfEntry,
+										purposeOfVisit,
+										transportMode,
+										customerEmail,
+										customerPhone
+									}}
+									onMarkDirty={() => markApplicantDirty(activeApplicant.id)}
+									onSaveProgress={() => handleSaveApplicant(activeApplicant, false)}
+									onConfirmVerify={() => handleSaveApplicant(activeApplicant, true)}
+									onDelete={() => handleDeleteApplicant(activeApplicant.id)}
+									onUploadExtraPage={(file) => handleUploadExtraPage(activeApplicant, file)}
+								/>
+							{/if}
+						</div>
+
+						<!-- Right: Pre-opened Inline Passport Document Panel -->
+						<div
+							data-section="inline-passport-preview"
+							class="lg:col-span-5 lg:border-l lg:border-slate-200 lg:pl-4 flex flex-col gap-2 justify-between"
+						>
+							<div class="flex flex-wrap items-center justify-between gap-2">
+								<div class="min-w-0">
+									<span class="text-xs font-semibold text-slate-900 uppercase tracking-wide">Passport Scan</span>
+									{#if activeApplicant?.passportFileName}
+										<span class="ml-1.5 text-[11px] text-slate-500 truncate">{activeApplicant.passportFileName}</span>
+									{/if}
+								</div>
+
+								<div class="flex items-center gap-1.5 shrink-0">
+									{#if activeApplicant?.passportFileName}
+										<button
+											type="button"
+											disabled={viewingPassport}
+											onclick={() => handleViewPassport(activeApplicant)}
+											title="Expand passport preview"
+											class="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+										>
+											<Maximize2 class="w-3 h-3" />
+											Expand
+										</button>
+									{/if}
+
+									<label
+										class="inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-semibold cursor-pointer {!activeApplicant?.passportFileName
+											? 'bg-slate-900 text-white hover:bg-slate-800'
+											: 'border border-slate-300 bg-white text-slate-800 hover:bg-slate-50'}"
+									>
+										<Upload class="w-3 h-3" />
+										{uploadingPassport ? 'Reading...' : activeApplicant?.passportFileName ? 'Replace' : 'Upload Passport'}
+										<input
+											type="file"
+											accept="image/*,application/pdf"
+											class="hidden"
+											disabled={uploadingPassport}
+											onchange={handlePassportUpload}
+										/>
+									</label>
+								</div>
+							</div>
+
+							{#if !activeApplicant?.passportFileName}
+								<div class="rounded-md border border-dashed border-slate-300 bg-slate-50 px-3 py-4 text-center text-xs text-slate-600 flex items-center justify-center min-h-[108px]">
+									No passport scan attached yet. Upload one to auto-open and double-check details side-by-side.
+								</div>
+							{:else if inlinePassportLoading}
+								<div class="rounded-md border border-slate-200 bg-slate-50 px-3 py-6 text-center text-xs text-slate-600 flex items-center justify-center min-h-[136px]">
+									Loading passport preview...
+								</div>
+							{:else if inlinePassportError}
+								<div class="rounded-md border border-rose-200 bg-rose-50 px-3 py-3 text-xs text-rose-700 flex items-center justify-between gap-2 min-h-[108px]">
+									<span>{inlinePassportError}</span>
+									<button
+										type="button"
+										onclick={() => activeApplicant && loadInlinePassport(draftId, activeApplicant.id, inlinePassportKey)}
+										class="rounded border border-rose-300 bg-white px-2 py-1 text-[11px] font-semibold text-rose-800 hover:bg-rose-50 cursor-pointer shrink-0"
+									>
+										Retry
+									</button>
+								</div>
+							{:else if inlinePassportPreview}
+								<div class="rounded-md border border-slate-200 bg-slate-50 overflow-hidden">
+									{#if inlinePassportPreview.isPdf}
+										<iframe
+											src={inlinePassportPreview.url}
+											title="Pre-opened Passport PDF"
+											class="w-full h-40 bg-white block"
+										></iframe>
+									{:else}
+										<img
+											src={inlinePassportPreview.url}
+											alt="Pre-opened Passport Preview"
+											class="w-full h-40 object-contain bg-white block"
+										/>
+									{/if}
+								</div>
+							{/if}
+						</div>
+					</div>
+				</section>
+			{:else}
+			<div
+				data-section="applicants-panel"
+				class="{browserMode === 'EmbeddedBrowser' && wideBrowser
+					? 'xl:col-span-12 order-1 w-full grid grid-cols-1 lg:grid-cols-12 gap-5'
+					: 'xl:col-span-5 order-1 divide-y divide-slate-200 bg-white border border-slate-200 rounded-lg'}"
+			>
+				<!-- Passport Upload & Applicants -->
+				<section
+					class="{browserMode === 'EmbeddedBrowser' && wideBrowser
+						? 'lg:col-span-8 bg-white border border-slate-200 rounded-lg p-4 space-y-4'
+						: 'p-4 space-y-4'}"
+				>
+					<div class="flex flex-wrap items-center justify-between gap-2">
+						<h2 class="text-sm font-semibold text-slate-900">Applicants & Passport OCR</h2>
+
+						<div class="flex flex-wrap items-center gap-2">
+							{#if activeApplicant}
+								<button
+									type="button"
+									disabled={!activeApplicant.passportFileName || viewingPassport}
+									onclick={() => handleViewPassport(activeApplicant)}
+									title={activeApplicant.passportFileName ? 'Preview uploaded passport' : 'No passport file uploaded yet'}
+									class="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+								>
+									<Eye class="w-3.5 h-3.5" />
+									{viewingPassport ? 'Loading Passport...' : 'View Passport'}
+								</button>
+							{/if}
+
+							<label
+								class="inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold cursor-pointer {draft.applicants.length === 0
+									? 'bg-slate-900 text-white hover:bg-slate-800'
+									: 'border border-slate-300 bg-white text-slate-800 hover:bg-slate-50'}"
+							>
+								<Upload class="w-3.5 h-3.5" />
+								{uploadingPassport ? 'Reading Passport...' : 'Upload Passport'}
+								<input
+									type="file"
+									accept="image/*,application/pdf"
+									class="hidden"
+									disabled={uploadingPassport}
+									onchange={handlePassportUpload}
+								/>
+							</label>
+						</div>
+					</div>
+
+					{#if draft.applicants.length === 0}
+						<div class="rounded-md border border-dashed border-slate-300 bg-slate-50 p-5 text-center text-sm text-slate-600">
+							Upload a passport photo or PDF to extract biographical details and check MRZ digits.
+						</div>
+					{:else}
+						{#if draft.applicants.length > 1}
+							<div class="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Edit applicant">
+								{#each draft.applicants as app, idx (app.id)}
+									<button
+										type="button"
+										role="tab"
+										aria-selected={app.id === activeApplicant?.id}
+										onclick={() => (selectedApplicantId = app.id)}
+										class="rounded-md border px-2.5 py-1 text-xs font-semibold cursor-pointer {app.id === activeApplicant?.id
+											? 'border-sky-700 bg-sky-700 text-white'
+											: 'border-slate-300 bg-white text-slate-800 hover:bg-slate-50'}"
+									>
+										Applicant {idx + 1}
+									</button>
+								{/each}
+							</div>
+						{/if}
+
+						{#if activeApplicant && edits[activeApplicant.id]}
+							<ApplicantEditorPanel
+								applicant={activeApplicant}
+								edit={edits[activeApplicant.id]}
+								isSaudiVfs={draft.targetType === 'SaudiVfs'}
+								targetType={draft.targetType}
+								isDirty={dirtyApplicantIds.has(activeApplicant.id)}
+								saving={savingApplicantId === activeApplicant.id}
+								uploadingExtraPage={uploadingExtraPageFor === activeApplicant.id}
+								draftDefaults={{
+									portOfEntry,
+									purposeOfVisit,
+									transportMode,
+									customerEmail,
+									customerPhone
+								}}
+								onMarkDirty={() => markApplicantDirty(activeApplicant.id)}
+								onSaveProgress={() => handleSaveApplicant(activeApplicant, false)}
+								onConfirmVerify={() => handleSaveApplicant(activeApplicant, true)}
+								onDelete={() => handleDeleteApplicant(activeApplicant.id)}
+								onUploadExtraPage={(file) => handleUploadExtraPage(activeApplicant, file)}
+							/>
+						{/if}
+					{/if}
 				</section>
 
 				<!-- 2. Sponsor Information -->
-				<section class="p-4">
+				<section
+					class="{browserMode === 'EmbeddedBrowser' && wideBrowser
+						? 'lg:col-span-4 bg-white border border-slate-200 rounded-lg p-4'
+						: 'p-4'}"
+				>
 					<details open={draft.targetType === 'SaudiVfs'} class="space-y-3">
 						<summary class="text-sm font-semibold text-slate-900 cursor-pointer select-none">
 							2. Sponsor Information
@@ -1234,96 +1678,12 @@
 						</form>
 					</details>
 				</section>
-
-				<!-- Passport Upload & Applicants (Sections 3-8) -->
-				<section class="p-4 space-y-4">
-					<div class="flex items-center justify-between gap-2">
-						<h2 class="text-sm font-semibold text-slate-900">Applicants & Passport OCR</h2>
-
-						<label
-							class="inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold cursor-pointer {draft.applicants.length === 0
-								? 'bg-slate-900 text-white hover:bg-slate-800'
-								: 'border border-slate-300 bg-white text-slate-800 hover:bg-slate-50'}"
-						>
-							<Upload class="w-3.5 h-3.5" />
-							{uploadingPassport ? 'Reading Passport...' : 'Upload Passport'}
-							<input
-								type="file"
-								accept="image/*,application/pdf"
-								class="hidden"
-								disabled={uploadingPassport}
-								onchange={handlePassportUpload}
-							/>
-						</label>
-					</div>
-
-					{#if draft.applicants.length === 0}
-						<div class="rounded-md border border-dashed border-slate-300 bg-slate-50 p-5 text-center text-sm text-slate-600">
-							Upload a passport photo or PDF to extract biographical details and check MRZ digits.
-						</div>
-					{:else}
-						{#if draft.applicants.length > 1}
-							<div class="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Edit applicant">
-								{#each draft.applicants as app, idx (app.id)}
-									<button
-										type="button"
-										role="tab"
-										aria-selected={app.id === activeApplicant?.id}
-										onclick={() => (selectedApplicantId = app.id)}
-										class="rounded-md border px-2.5 py-1 text-xs font-semibold cursor-pointer {app.id === activeApplicant?.id
-											? 'border-sky-700 bg-sky-700 text-white'
-											: 'border-slate-300 bg-white text-slate-800 hover:bg-slate-50'}"
-									>
-										Applicant {idx + 1}
-									</button>
-								{/each}
-							</div>
-						{/if}
-
-						{#if activeApplicant && edits[activeApplicant.id]}
-							<ApplicantEditorPanel
-								applicant={activeApplicant}
-								edit={edits[activeApplicant.id]}
-								isSaudiVfs={draft.targetType === 'SaudiVfs'}
-								isDirty={dirtyApplicantIds.has(activeApplicant.id)}
-								saving={savingApplicantId === activeApplicant.id}
-								uploadingExtraPage={uploadingExtraPageFor === activeApplicant.id}
-								draftDefaults={{
-									portOfEntry,
-									purposeOfVisit,
-									transportMode,
-									customerEmail,
-									customerPhone
-								}}
-								onMarkDirty={() => markApplicantDirty(activeApplicant.id)}
-								onSaveProgress={() => handleSaveApplicant(activeApplicant, false)}
-								onConfirmVerify={() => handleSaveApplicant(activeApplicant, true)}
-								onDelete={() => handleDeleteApplicant(activeApplicant.id)}
-								onUploadExtraPage={(file) => handleUploadExtraPage(activeApplicant, file)}
-							/>
-						{/if}
-					{/if}
-				</section>
-
-				<!-- Audit Log -->
-				<section class="p-4">
-					<h2 class="text-sm font-semibold text-slate-900 mb-3">Activity log</h2>
-					<div class="divide-y divide-slate-100 max-h-56 overflow-y-auto pr-1">
-						{#each draft.stepLogs as log (log.id)}
-							<div class="text-xs py-2 first:pt-0 last:pb-0">
-								<div class="font-medium text-slate-900">{log.message}</div>
-								<div class="text-slate-600 mt-0.5">
-									{stageLabel(log.stage)} · {new Date(log.createdAtUtc).toLocaleTimeString()}
-								</div>
-							</div>
-						{/each}
-					</div>
-				</section>
 			</div>
+			{/if}
 
-			<!-- Right column: LocalBrowserWorkspace OR Embedded Interactive Browser -->
+			<!-- Live Portal Browser / Local Workspace -->
 			{#if browserMode === 'LocalBrowser'}
-				<div class="xl:col-span-7">
+				<div class="xl:col-span-7 order-2">
 					<LocalBrowserWorkspace
 						{draft}
 						{selectedApplicantId}
@@ -1337,7 +1697,10 @@
 					/>
 				</div>
 			{:else}
-			<div class="{wideBrowser ? 'xl:col-span-12 order-1' : 'xl:col-span-7'} bg-white border border-slate-200 rounded-lg overflow-hidden">
+			<div
+				data-section="live-portal-browser"
+				class="{wideBrowser ? 'xl:col-span-12 order-2 max-w-[1160px] mx-auto w-full' : 'xl:col-span-7 order-2'} bg-white border border-slate-200 rounded-lg overflow-hidden"
+			>
 				<div class="p-4 border-b border-slate-200 space-y-3">
 					<div class="flex flex-wrap items-center justify-between gap-2">
 						<div>
@@ -1352,14 +1715,14 @@
 								type="button"
 								onclick={() => (wideBrowser = !wideBrowser)}
 								class="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
-								title={wideBrowser ? 'Return to split layout' : 'Expand browser to full width'}
+								title={wideBrowser ? 'Switch to side-by-side split layout' : 'Center browser as main view'}
 							>
 								{#if wideBrowser}
 									<Minimize2 class="w-3.5 h-3.5" />
 									Split View
 								{:else}
 									<Maximize2 class="w-3.5 h-3.5" />
-									Wide View
+									Center View
 								{/if}
 							</button>
 							{#if !draft.hasActiveBrowserSession && !wsConnected}
@@ -1401,6 +1764,46 @@
 									<CreditCard class="w-3.5 h-3.5" />
 									Payment Step
 								</button>
+								{#if paymentCards.length > 0}
+									<div class="inline-flex items-center rounded-md border border-amber-300 bg-amber-50 overflow-hidden">
+										{#if paymentCards.length > 1}
+											<select
+												aria-label="Select corporate card"
+												bind:value={selectedCardId}
+												disabled={fillingCard || sessionBusy || draft.stage === 'Completed' || draft.stage === 'Cancelled'}
+												class="bg-transparent pl-2.5 pr-1 py-2 text-xs font-medium text-amber-950 focus:outline-none border-r border-amber-200 cursor-pointer"
+											>
+												{#each paymentCards as c (c.id)}
+													<option value={c.id}>{c.label} (••{c.last4})</option>
+												{/each}
+											</select>
+										{/if}
+										<button
+											type="button"
+											disabled={fillingCard || sessionBusy || draft.stage === 'Completed' || draft.stage === 'Cancelled'}
+											onclick={handleFillCard}
+											title="Autofill Cardholder Name, Card Number, and Expiry (CVV and Pay stay manual)"
+											class="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-amber-950 hover:bg-amber-100 disabled:opacity-60 cursor-pointer"
+										>
+											<CreditCard class="w-3.5 h-3.5" />
+											{#if fillingCard}
+												Filling Card...
+											{:else if paymentCards.length === 1}
+												Fill Card (••{paymentCards[0].last4})
+											{:else}
+												Fill Card
+											{/if}
+										</button>
+									</div>
+								{:else if isAdmin}
+									<a
+										href="/cards"
+										class="inline-flex items-center gap-1.5 rounded-md border border-dashed border-amber-300 bg-amber-50/70 px-3 py-2 text-xs font-medium text-amber-900 hover:bg-amber-100"
+									>
+										<CreditCard class="w-3.5 h-3.5" />
+										Add Corporate Card
+									</a>
+								{/if}
 								<button
 									type="button"
 									disabled={sessionBusy || draft.stage === 'Completed' || draft.stage === 'Cancelled'}
@@ -1628,3 +2031,54 @@
 		</div>
 	{/if}
 </div>
+
+{#if passportPreview}
+	<div
+		role="dialog"
+		aria-modal="true"
+		aria-label="Passport Preview"
+		class="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4"
+	>
+		<div class="w-full max-w-4xl max-h-[90vh] bg-white rounded-lg border border-slate-200 shadow-xl flex flex-col overflow-hidden">
+			<div class="flex items-center justify-between gap-3 px-4 py-3 border-b border-slate-200">
+				<div class="min-w-0">
+					<h3 class="text-sm font-semibold text-slate-900 truncate">Passport Document Preview</h3>
+					<p class="text-xs text-slate-600 truncate">{passportPreview.fileName}</p>
+				</div>
+				<div class="flex items-center gap-2 shrink-0">
+					<a
+						href={passportPreview.url}
+						download={passportPreview.fileName}
+						class="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-50"
+					>
+						<Download class="w-3.5 h-3.5" />
+						Download
+					</a>
+					<button
+						type="button"
+						onclick={closePassportPreview}
+						class="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+					>
+						<X class="w-3.5 h-3.5" />
+						Close
+					</button>
+				</div>
+			</div>
+			<div class="flex-1 overflow-auto bg-slate-100 p-4 flex items-center justify-center min-h-[400px]">
+				{#if passportPreview.isPdf}
+					<iframe
+						src={passportPreview.url}
+						title="Uploaded Passport PDF"
+						class="w-full h-[72vh] rounded border border-slate-200 bg-white"
+					></iframe>
+				{:else}
+					<img
+						src={passportPreview.url}
+						alt="Uploaded Passport Preview"
+						class="max-w-full max-h-[75vh] object-contain rounded border border-slate-200 bg-white shadow-xs"
+					/>
+				{/if}
+			</div>
+		</div>
+	</div>
+{/if}

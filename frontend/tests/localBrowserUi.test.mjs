@@ -397,3 +397,249 @@ test('Phase 2 UI: presets, readiness indicator, extension pairing panel, and app
 		server.close();
 	}
 });
+
+test('Corporate Cards page enforces Admin create UI, omits CVV, and masks cards for Operator', async () => {
+	const buildDir = path.resolve(process.cwd(), 'build');
+	const { server, baseUrl } = await startStaticServer(buildDir);
+	const browser = await pw.chromium.launch({ headless: true });
+
+	try {
+		const cardsFixture = [
+			{
+				id: 101,
+				label: 'CrediMax Corporate Visa',
+				cardholderName: 'TEXAS TRAVELS WLL',
+				maskedCardNumber: '**** **** **** 4242',
+				last4: '4242',
+				cardBrand: 'Visa',
+				expiryMonth: '08',
+				expiryYear: '29',
+				isDefault: true,
+				isActive: true,
+				createdBy: 'Admin',
+				createdAtUtc: '2026-12-26T00:00:00Z',
+				updatedAtUtc: '2026-12-26T00:00:00Z'
+			}
+		];
+
+		const context = await browser.newContext();
+		await context.addInitScript(() => {
+			localStorage.setItem('tx_applicator_token', 'fake-jwt-token');
+			localStorage.setItem(
+				'tx_applicator_user',
+				JSON.stringify({
+					id: 1,
+					name: 'Admin User',
+					email: 'admin@texasapplicator.local',
+					role: 'Admin'
+				})
+			);
+		});
+
+		const page = await context.newPage();
+		let postPayload = null;
+
+		await page.route('http://localhost:5155/api/**', async (route) => {
+			const req = route.request();
+			const url = new URL(req.url());
+			if (url.pathname === '/api/payment-cards' && req.method() === 'GET') {
+				return route.fulfill({ json: cardsFixture });
+			}
+			if (url.pathname === '/api/payment-cards' && req.method() === 'POST') {
+				postPayload = req.postDataJSON();
+				return route.fulfill({
+					status: 201,
+					json: {
+						...cardsFixture[0],
+						id: 102,
+						label: postPayload.label,
+						cardholderName: postPayload.cardholderName,
+						maskedCardNumber: '**** **** **** 1119',
+						last4: '1119',
+						cardBrand: 'Mastercard',
+						expiryMonth: postPayload.expiryMonth,
+						expiryYear: postPayload.expiryYear,
+						isDefault: postPayload.isDefault
+					}
+				});
+			}
+			return route.fulfill({ status: 404, json: { message: 'Not mocked' } });
+		});
+
+		await page.goto(`${baseUrl}/cards`, { waitUntil: 'networkidle' });
+		await page.getByText('**** **** **** 4242').waitFor();
+		await page.getByRole('button', { name: 'Add Corporate Card' }).click();
+
+		// Ensure no CVV / Security code input exists anywhere in the corporate card form
+		const cvvInputs = await page.locator('input[placeholder*="CVV" i], input[id*="cvv" i]').count();
+		assert.equal(cvvInputs, 0);
+
+		await page.locator('#card-label').fill('Backup Mastercard');
+		await page.locator('#card-holder').fill('TEXAS TRAVELS WLL');
+		await page.locator('#card-pan').fill('5500000000001119');
+		await page.locator('#card-exp-mm').fill('11');
+		await page.locator('#card-exp-yy').fill('29');
+		await page.getByRole('button', { name: 'Save Encrypted Card' }).click();
+
+		await page.getByText(/Corporate card saved securely/i).waitFor();
+		assert.equal(postPayload.label, 'Backup Mastercard');
+		assert.equal('cvv' in postPayload, false);
+
+		// Verify Operator sees masked cards read-only without Add Corporate Card button
+		const opContext = await browser.newContext();
+		await opContext.addInitScript(() => {
+			localStorage.setItem('tx_applicator_token', 'fake-jwt-token');
+			localStorage.setItem(
+				'tx_applicator_user',
+				JSON.stringify({
+					id: 2,
+					name: 'Operator User',
+					email: 'operator@texasapplicator.local',
+					role: 'Operator'
+				})
+			);
+		});
+		const opPage = await opContext.newPage();
+		await opPage.route('http://localhost:5155/api/**', async (route) => {
+			const req = route.request();
+			const url = new URL(req.url());
+			if (url.pathname === '/api/payment-cards' && req.method() === 'GET') {
+				return route.fulfill({ json: cardsFixture });
+			}
+			return route.fulfill({ status: 404, json: { message: 'Not mocked' } });
+		});
+
+		await opPage.goto(`${baseUrl}/cards`, { waitUntil: 'networkidle' });
+		await opPage.getByText('**** **** **** 4242').waitFor();
+		assert.equal(await opPage.getByRole('button', { name: 'Add Corporate Card' }).count(), 0);
+	} finally {
+		await browser.close();
+		server.close();
+	}
+});
+
+test('BahrainVisaPayPrint page hides full-visa fields and shows only Print & Pay fields', async () => {
+	const buildDir = path.resolve(process.cwd(), 'build');
+	assert.ok(fs.existsSync(path.join(buildDir, 'index.html')), 'Run npm run build before UI tests.');
+
+	const { server, baseUrl } = await startStaticServer(buildDir);
+	const browser = await pw.chromium.launch({ headless: true });
+
+	try {
+		const context = await browser.newContext();
+		await context.addInitScript(() => {
+			localStorage.setItem('tx_applicator_token', 'fake-jwt-for-ui-test');
+			localStorage.setItem(
+				'tx_applicator_user',
+				JSON.stringify({ id: 1, name: 'Test Operator', email: 'op@test.local', role: 'Operator' })
+			);
+		});
+
+		const page = await context.newPage();
+		const payPrintDraft = makeDraftFixture({
+			id: 16,
+			referenceCode: 'BHRPPR-TEST0016',
+			targetType: 'BahrainVisaPayPrint',
+			externalReferenceNo: '9591857',
+			targetPortalUrl: 'https://www.evisa.gov.bh/VISA/visaInput?nav=P01&P01=r',
+			defaultBrowserMode: 'LocalBrowser'
+		});
+
+		await page.route('http://localhost:5155/api/**', async (route) => {
+			const req = route.request();
+			const url = new URL(req.url());
+			if (url.pathname === '/api/drafts/16' && req.method() === 'GET') {
+				return route.fulfill({ json: payPrintDraft });
+			}
+			if (url.pathname === '/api/drafts/16/applicants/101/passport' && req.method() === 'GET') {
+				// 1x1 transparent PNG
+				const png = Buffer.from(
+					'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+					'base64'
+				);
+				return route.fulfill({
+					status: 200,
+					headers: {
+						'Content-Type': 'image/png',
+						'Content-Disposition': 'attachment; filename="passport-101.png"'
+					},
+					body: png
+				});
+			}
+			if (url.pathname === '/api/presets' && req.method() === 'GET') {
+				return route.fulfill({ json: [] });
+			}
+			if (url.pathname === '/api/payment-cards' && req.method() === 'GET') {
+				return route.fulfill({ json: [] });
+			}
+			if (url.pathname === '/api/extension/pairing/active' && req.method() === 'GET') {
+				return route.fulfill({ json: [] });
+			}
+			return route.fulfill({ status: 404, json: { message: 'Not mocked' } });
+		});
+
+		await page.goto(`${baseUrl}/applications/16`, { waitUntil: 'networkidle' });
+		await page.locator('#d-extref').waitFor();
+		assert.equal(await page.locator('#d-extref').inputValue(), '9591857');
+
+		// Activity log must be removed
+		assert.equal(await page.getByText('Activity log', { exact: true }).count(), 0);
+
+		// Required Print & Pay fields must be in a 2x2 grid (Govt Ref + Passport No. above DOB + Save/Verify); Nationality removed
+		assert.equal(await page.locator('#d-extref').count(), 1);
+		assert.equal(await page.locator('#pp-101').count(), 1);
+		assert.equal(await page.locator('#dob-101').count(), 1);
+		assert.equal(await page.locator('#nat-101').count(), 0);
+		assert.equal(await page.locator('#natcode-101').count(), 0);
+
+		const refBox = await page.locator('#d-extref').boundingBox();
+		const ppBox = await page.locator('#pp-101').boundingBox();
+		const dobBox = await page.locator('#dob-101').boundingBox();
+		assert.ok(refBox && ppBox && dobBox);
+		assert.ok(Math.abs(refBox.y - ppBox.y) < 12, 'Govt Ref No. and Passport No. should sit on Row 1');
+		assert.ok(dobBox.y > refBox.y + 10, 'Date of Birth should sit on Row 2 below Govt Ref No.');
+
+		// Passport preview must pre-open automatically on the right side without clicking View/Open
+		const inlineImg = page.locator('[data-section="inline-passport-preview"] img[alt="Pre-opened Passport Preview"]');
+		await inlineImg.waitFor();
+		const inlineBox = await page.locator('[data-section="inline-passport-preview"]').boundingBox();
+		assert.ok(inlineBox && ppBox);
+		assert.ok(inlineBox.x > ppBox.x + ppBox.width, 'Pre-opened passport panel should sit to the right of prefilled info');
+
+		// Expand button still opens full Passport Preview modal
+		await page.getByRole('button', { name: 'Expand' }).click();
+		const dialog = page.getByRole('dialog', { name: 'Passport Preview' });
+		await dialog.waitFor();
+		await dialog.getByRole('button', { name: 'Close' }).click();
+		assert.equal(await page.getByRole('dialog', { name: 'Passport Preview' }).count(), 0);
+
+		// Switch to Embedded Browser and verify unified compact card is above & Live portal browser is centered main element
+		await page.getByRole('radio', { name: /Embedded Browser/i }).click();
+		assert.equal(await page.locator('[data-section="application-settings"]').count(), 0, 'Separate 1. Application Settings card should be merged for BahrainVisaPayPrint');
+		const applicantsBox = await page.locator('[data-section="applicants-panel"]').boundingBox();
+		const browserBox = await page.locator('[data-section="live-portal-browser"]').boundingBox();
+		assert.ok(applicantsBox && browserBox);
+		assert.ok(applicantsBox.y + applicantsBox.height <= browserBox.y + 4, 'Compact applicant card must appear above Live portal browser');
+		const viewportWidth = page.viewportSize()?.width ?? 1280;
+		const leftGap = browserBox.x;
+		const rightGap = viewportWidth - (browserBox.x + browserBox.width);
+		assert.ok(Math.abs(leftGap - rightGap) < 16, `Expected Live portal browser to be horizontally centered (leftGap=${leftGap}, rightGap=${rightGap})`);
+
+		// Unneeded full-visa application fields & sections must be removed
+		for (const hiddenId of ['#d-cat', '#d-tdate', '#d-host', '#d-email', '#d-phone', '#d-inv', '#d-sponsor']) {
+			assert.equal(await page.locator(hiddenId).count(), 0, `Expected ${hiddenId} to be hidden on BahrainVisaPayPrint`);
+		}
+		for (const hiddenHeading of [
+			'2. Sponsor Information',
+			'5. Occupation & Education',
+			'6. Contact Information',
+			'7. Arrival Details (Optional Override)',
+			'8. Address Information'
+		]) {
+			assert.equal(await page.getByText(hiddenHeading, { exact: true }).count(), 0, `Expected "${hiddenHeading}" to be hidden`);
+		}
+	} finally {
+		await browser.close();
+		server.close();
+	}
+});

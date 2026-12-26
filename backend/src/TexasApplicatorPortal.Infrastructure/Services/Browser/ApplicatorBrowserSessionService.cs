@@ -385,6 +385,61 @@ public sealed class ApplicatorBrowserSessionService : IApplicatorBrowserSessionS
         );
     }
 
+    public async Task<FillPaymentCardResponse> FillPaymentCardAsync(
+        long draftId,
+        long userId,
+        string role,
+        long? cardId = null,
+        CancellationToken ct = default)
+    {
+        using var scope = _scopeFactory.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<IApplicatorDbContext>();
+        var cardService = scope.ServiceProvider.GetRequiredService<IPaymentCardService>();
+
+        var draft = await QueryAuthorizedDraft(db, draftId, userId, role, includeChildren: false, ct)
+                    ?? throw new KeyNotFoundException("Draft not found.");
+
+        if (!_sessions.TryGetValue(draftId, out var session))
+            throw new InvalidOperationException("No active live browser session. Open the live browser first.");
+
+        session.Touch();
+
+        var card = await cardService.GetCardForAutofillAsync(cardId, ct)
+                   ?? throw new KeyNotFoundException("No active predefined corporate card found. Ask an Admin to add a card profile first.");
+
+        var result = await PaymentFormAutofillHelper.FillAsync(session.Page, card, ct);
+        if (result.FilledFields.Count == 0)
+            throw new InvalidOperationException("No payment card inputs detected on the active page. Navigate to the card payment screen and try again.");
+
+        var message = $"Filled '{card.Label}' ({card.MaskedCardNumber}) into {string.Join(", ", result.FilledFields)}. Enter Security Code (CVV) and click Pay manually.";
+        draft.Stage = ApplicatorStages.WaitingForPayment;
+        draft.PauseReason = message;
+        draft.UpdatedAtUtc = DateTime.UtcNow;
+
+        db.StepLogs.Add(new ApplicatorStepLog
+        {
+            DraftId = draft.Id,
+            ActorUserId = userId,
+            Stage = draft.Stage,
+            Message = $"Autofilled corporate card '{card.Label}' ({card.MaskedCardNumber}) fields: {string.Join(", ", result.FilledFields)}.",
+            Details = session.Page.Url,
+            CreatedAtUtc = DateTime.UtcNow
+        });
+
+        await db.SaveChangesAsync(ct);
+        await session.BroadcastStatusAsync(draft.Stage, draft.PauseReason);
+
+        return new FillPaymentCardResponse(
+            DraftId: draft.Id,
+            CardId: card.Id,
+            CardLabel: card.Label,
+            MaskedCardNumber: card.MaskedCardNumber,
+            FilledFieldCount: result.FilledFields.Count,
+            FilledFields: result.FilledFields,
+            Message: message
+        );
+    }
+
     public async Task CloseSessionAsync(long draftId, long userId, string role, CancellationToken ct = default)
     {
         var draft = await LoadAuthorizedDraftAsync(draftId, userId, role, ct)

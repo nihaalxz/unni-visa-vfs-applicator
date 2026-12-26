@@ -19,6 +19,13 @@
 		}
 	});
 
+	$effect(() => {
+		const path = $page.url.pathname;
+		if (!path.startsWith('/login')) {
+			user = getStoredUser();
+		}
+	});
+
 	function handleLogout() {
 		clearAuth();
 		user = null;
@@ -64,6 +71,14 @@
 							: 'text-slate-600 hover:text-[#573C96] hover:bg-slate-50'}"
 					>
 						Presets
+					</a>
+					<a
+						href="/cards"
+						class="px-3 py-1.5 rounded-md transition-colors {$page.url.pathname.startsWith('/cards')
+							? 'bg-[#573C96]/10 text-[#573C96]'
+							: 'text-slate-600 hover:text-[#573C96] hover:bg-slate-50'}"
+					>
+						Corporate Cards
 					</a>
 				</nav>
 			</div>

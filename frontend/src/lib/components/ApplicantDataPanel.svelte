@@ -6,7 +6,7 @@
 		type DateFormatStyle
 	} from '$lib/portalUtils';
 	import CopyableField from './CopyableField.svelte';
-	import { CheckCircle2, AlertTriangle, Download, UserCheck } from 'lucide-svelte';
+	import { CheckCircle2, AlertTriangle, Download, UserCheck, Eye, X } from 'lucide-svelte';
 
 	interface Props {
 		draft: ApplicatorDraftDetail;
@@ -24,8 +24,41 @@
 
 	let dateFormat = $state<DateFormatStyle>('DD/MM/YYYY');
 	let downloadingPassport = $state(false);
+	let viewingPassport = $state(false);
 	let downloadError = $state('');
 	let downloadSuccess = $state('');
+	let passportPreview = $state<{
+		url: string;
+		fileName: string;
+		isPdf: boolean;
+	} | null>(null);
+
+	function closePassportPreview() {
+		if (passportPreview) {
+			URL.revokeObjectURL(passportPreview.url);
+			passportPreview = null;
+		}
+	}
+
+	async function handleViewPassport(app: ApplicatorApplicant) {
+		viewingPassport = true;
+		downloadError = '';
+		try {
+			const { blob, fileName, contentType } = await api.downloadPassport(draft.id, app.id);
+			closePassportPreview();
+			const url = URL.createObjectURL(blob);
+			const isPdf =
+				contentType.toLowerCase().includes('pdf') ||
+				fileName.toLowerCase().endsWith('.pdf');
+			passportPreview = { url, fileName, isPdf };
+		} catch (err) {
+			downloadError = err instanceof Error ? err.message : 'Unable to preview passport file.';
+		} finally {
+			viewingPassport = false;
+		}
+	}
+
+	const isPrintAndPay = $derived(draft.targetType === 'BahrainVisaPayPrint');
 
 	const selectedApplicant = $derived.by<ApplicatorApplicant | null>(() => {
 		if (draft.applicants.length === 0) return null;
@@ -163,15 +196,26 @@
 			</div>
 
 			{#if selectedApplicant.passportFileName}
-				<button
-					type="button"
-					disabled={downloadingPassport}
-					onclick={() => handleDownloadPassport(selectedApplicant)}
-					class="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-100 disabled:opacity-60 cursor-pointer"
-				>
-					<Download class="w-3.5 h-3.5" />
-					{downloadingPassport ? 'Downloading...' : 'Download Original Passport'}
-				</button>
+				<div class="flex flex-wrap items-center gap-2">
+					<button
+						type="button"
+						disabled={viewingPassport}
+						onclick={() => handleViewPassport(selectedApplicant)}
+						class="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-100 disabled:opacity-60 cursor-pointer"
+					>
+						<Eye class="w-3.5 h-3.5" />
+						{viewingPassport ? 'Loading...' : 'View Passport'}
+					</button>
+					<button
+						type="button"
+						disabled={downloadingPassport}
+						onclick={() => handleDownloadPassport(selectedApplicant)}
+						class="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-100 disabled:opacity-60 cursor-pointer"
+					>
+						<Download class="w-3.5 h-3.5" />
+						{downloadingPassport ? 'Downloading...' : 'Download Original Passport'}
+					</button>
+				</div>
 			{/if}
 		</div>
 
@@ -189,7 +233,16 @@
 
 		<!-- Copyable Applicant & Draft Fields Grid -->
 		<div class="grid grid-cols-1 md:grid-cols-2 gap-2.5" data-extension-ready="applicant-fields">
-			<CopyableField label="First Name" value={selectedApplicant.firstName} />
+			{#if isPrintAndPay}
+				<CopyableField label="Govt Application Reference No." value={draft.externalReferenceNo} />
+				<CopyableField label="Passport Number" value={selectedApplicant.passportNumber} />
+				<CopyableField
+					label="Date of Birth"
+					value={formatPassportDate(selectedApplicant.dateOfBirth, dateFormat)}
+					extraChips={buildDateFormatChipsOnly(selectedApplicant.dateOfBirth)}
+				/>
+			{:else}
+				<CopyableField label="First Name" value={selectedApplicant.firstName} />
 			<CopyableField label="Father's / Second Name" value={selectedApplicant.secondName} />
 			<CopyableField label="Grandfather's / Other Name" value={selectedApplicant.otherName} />
 			<CopyableField label="Last Name" value={selectedApplicant.lastName} />
@@ -251,6 +304,48 @@
 			<CopyableField label="Address Line 1" value={selectedApplicant.addressLine1} />
 			<CopyableField label="Address Line 2" value={selectedApplicant.addressLine2} />
 			<CopyableField label="Postal Code" value={selectedApplicant.postalCode} />
+			{/if}
 		</div>
 	{/if}
 </div>
+
+{#if passportPreview}
+	<div
+		role="dialog"
+		aria-modal="true"
+		aria-label="Passport Preview"
+		class="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4"
+	>
+		<div class="w-full max-w-4xl max-h-[90vh] bg-white rounded-lg border border-slate-200 shadow-xl flex flex-col overflow-hidden">
+			<div class="flex items-center justify-between gap-3 px-4 py-3 border-b border-slate-200">
+				<div class="min-w-0">
+					<h3 class="text-sm font-semibold text-slate-900 truncate">Passport Document Preview</h3>
+					<p class="text-xs text-slate-600 truncate">{passportPreview.fileName}</p>
+				</div>
+				<button
+					type="button"
+					onclick={closePassportPreview}
+					class="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer shrink-0"
+				>
+					<X class="w-3.5 h-3.5" />
+					Close
+				</button>
+			</div>
+			<div class="flex-1 overflow-auto bg-slate-100 p-4 flex items-center justify-center min-h-[400px]">
+				{#if passportPreview.isPdf}
+					<iframe
+						src={passportPreview.url}
+						title="Uploaded Passport PDF"
+						class="w-full h-[72vh] rounded border border-slate-200 bg-white"
+					></iframe>
+				{:else}
+					<img
+						src={passportPreview.url}
+						alt="Uploaded Passport Preview"
+						class="max-w-full max-h-[75vh] object-contain rounded border border-slate-200 bg-white shadow-xs"
+					/>
+				{/if}
+			</div>
+		</div>
+	</div>
+{/if}
