@@ -110,25 +110,16 @@
 	});
 </script>
 
-<div class="rounded-lg border border-slate-200 bg-white p-4 space-y-3">
+<div class="rounded-xl border border-border bg-card p-4 space-y-3 shadow-xs">
 	<div class="flex flex-wrap items-center justify-between gap-3">
-		<div>
-			<div class="flex items-center gap-2">
-				<h3 class="text-sm font-semibold text-slate-900">Texas Applicator Assistant (Extension)</h3>
-				{#if sessions.length > 0}
-					<span class="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[11px] font-medium text-emerald-800">
-						<ShieldCheck class="w-3 h-3" />
-						Connected ({sessions.length})
-					</span>
-				{:else}
-					<span class="inline-flex items-center rounded-full bg-slate-100 border border-slate-200 px-2 py-0.5 text-[11px] font-medium text-slate-700">
-						Not Connected
-					</span>
-				{/if}
-			</div>
-			<p class="text-xs text-slate-600 mt-0.5">
-				Pair the Chromium Manifest V3 side panel using a single-use, operator-approved pairing code.
-			</p>
+		<div class="flex items-center gap-2">
+			<h3 class="text-sm font-semibold text-foreground">Texas Applicator Assistant (Extension)</h3>
+			{#if sessions.length > 0}
+				<span class="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[11px] font-medium text-emerald-800">
+					<ShieldCheck class="w-3 h-3" />
+					Connected ({sessions.length})
+				</span>
+			{/if}
 		</div>
 
 		<div class="flex flex-wrap items-center gap-2">

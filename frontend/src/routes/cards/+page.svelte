@@ -1,7 +1,8 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { api, getStoredUser, type ApplicatorUser, type PaymentCardSummary } from '$lib/api';
-	import { Plus, Star, Ban, Pencil, ArrowLeft, CheckCircle2, CreditCard, ShieldCheck } from 'lucide-svelte';
+	import PageHeader from '$lib/components/PageHeader.svelte';
+	import { Plus, Star, Ban, Pencil, CheckCircle2, CreditCard, ShieldCheck, X } from 'lucide-svelte';
 
 	let currentUser = $state<ApplicatorUser | null>(null);
 	const isAdmin = $derived(currentUser?.role === 'Admin');
@@ -131,55 +132,41 @@
 	});
 </script>
 
-<div class="max-w-5xl mx-auto px-4 sm:px-6 py-8">
-	<div class="flex flex-wrap items-center justify-between gap-4 mb-6">
-		<div>
-			<a href="/" class="inline-flex items-center gap-1.5 text-sm text-slate-600 hover:text-[#573C96] mb-1">
-				<ArrowLeft class="w-4 h-4" />
-				Back to Applications
-			</a>
-			<h1 class="text-2xl font-bold text-slate-900">Predefined Corporate Cards</h1>
-			<p class="text-sm text-slate-600 mt-1">
-				Autofill Cardholder Name, Card Number, and Expiry (MM/YY) in the live payment screen. Security code (CVV) and Pay confirmation stay manual.
-			</p>
-		</div>
-
+<div class="max-w-5xl mx-auto space-y-6">
+	<PageHeader title="Corporate Cards">
 		{#if isAdmin}
 			<button
 				type="button"
 				onclick={openCreate}
-				class="inline-flex items-center gap-2 rounded-md bg-[#573C96] px-4 py-2 text-sm font-semibold text-white hover:bg-[#493180] cursor-pointer"
+				class="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground hover:bg-primary/90 shadow-xs transition-colors cursor-pointer"
 			>
 				<Plus class="w-4 h-4" />
 				Add Corporate Card
 			</button>
 		{/if}
-	</div>
+	</PageHeader>
 
-	<div class="mb-5 rounded-md border border-indigo-200 bg-indigo-50 px-4 py-3 text-xs text-indigo-950 flex items-start gap-2.5">
-		<ShieldCheck class="w-4 h-4 text-[#573C96] shrink-0 mt-0.5" />
-		<div>
-			<strong>Security Policy:</strong> Card numbers are encrypted at rest (AES-256-GCM) and always returned masked to the browser. Security Codes (CVV/CVC) are never stored, logged, or auto-submitted.
-			{#if !isAdmin && currentUser}
-				<span class="block mt-1 text-indigo-900">Only Administrators can add, edit, or deactivate corporate cards. You can apply active cards from any live browser toolbar.</span>
-			{/if}
+	{#if !isAdmin && currentUser}
+		<div class="rounded-xl border border-border bg-card px-4 py-2.5 text-xs text-muted-foreground flex items-center gap-2">
+			<ShieldCheck class="w-4 h-4 text-primary shrink-0" />
+			<span>Read-only access. Only Administrators can add or edit corporate cards.</span>
 		</div>
-	</div>
+	{/if}
 
 	{#if errorMsg}
-		<div class="mb-4 rounded-md border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">{errorMsg}</div>
+		<div class="rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">{errorMsg}</div>
 	{/if}
 	{#if successMsg}
-		<div class="mb-4 rounded-md border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800 flex items-center gap-2">
+		<div class="rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/50 px-4 py-3 text-sm text-emerald-800 dark:text-emerald-300 flex items-center gap-2">
 			<CheckCircle2 class="w-4 h-4 shrink-0" />
 			{successMsg}
 		</div>
 	{/if}
 
 	{#if showForm && isAdmin}
-		<form onsubmit={handleSave} class="mb-8 rounded-lg border border-slate-200 bg-white p-6 space-y-4">
-			<div class="flex items-center justify-between border-b border-slate-100 pb-3">
-				<h2 class="text-base font-semibold text-slate-900">
+		<form onsubmit={handleSave} class="rounded-xl border border-border bg-card p-6 space-y-4 shadow-xs">
+			<div class="flex items-center justify-between border-b border-border pb-3">
+				<h2 class="text-base font-semibold text-foreground">
 					{editingId ? 'Edit Corporate Card Profile' : 'New Corporate Card Profile'}
 				</h2>
 				<button
@@ -188,15 +175,16 @@
 						showForm = false;
 						cardNumber = '';
 					}}
-					class="text-xs font-medium text-slate-600 hover:text-slate-900 cursor-pointer"
+					class="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground cursor-pointer"
 				>
+					<X class="w-3.5 h-3.5" />
 					Cancel
 				</button>
 			</div>
 
 			<div class="grid grid-cols-1 md:grid-cols-2 gap-4">
 				<div>
-					<label class="block text-xs font-medium text-slate-700 mb-1" for="card-label">Profile Label *</label>
+					<label class="block text-xs font-semibold text-muted-foreground mb-1" for="card-label">Profile Label *</label>
 					<input
 						id="card-label"
 						type="text"
@@ -204,12 +192,12 @@
 						maxlength="100"
 						bind:value={label}
 						placeholder="e.g. CrediMax Corporate Visa"
-						class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-[#573C96] focus:outline-none"
+						class="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm text-foreground focus:border-primary focus:outline-none"
 					/>
 				</div>
 
 				<div>
-					<label class="block text-xs font-medium text-slate-700 mb-1" for="card-holder">Cardholder Name (exact) *</label>
+					<label class="block text-xs font-semibold text-muted-foreground mb-1" for="card-holder">Cardholder Name (exact) *</label>
 					<input
 						id="card-holder"
 						type="text"
@@ -217,12 +205,12 @@
 						maxlength="120"
 						bind:value={cardholderName}
 						placeholder="e.g. TEXAS TRAVELS WLL"
-						class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-[#573C96] focus:outline-none"
+						class="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm text-foreground focus:border-primary focus:outline-none"
 					/>
 				</div>
 
 				<div>
-					<label class="block text-xs font-medium text-slate-700 mb-1" for="card-pan">
+					<label class="block text-xs font-semibold text-muted-foreground mb-1" for="card-pan">
 						Card Number {editingId ? '(leave blank to keep saved number)' : '*'}
 					</label>
 					<input
@@ -234,13 +222,13 @@
 						maxlength="24"
 						bind:value={cardNumber}
 						placeholder={editingId ? 'Leave blank to keep existing card number' : '16-digit card number'}
-						class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm font-mono focus:border-[#573C96] focus:outline-none"
+						class="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm text-foreground font-mono focus:border-primary focus:outline-none"
 					/>
 				</div>
 
 				<div class="grid grid-cols-2 gap-3">
 					<div>
-						<label class="block text-xs font-medium text-slate-700 mb-1" for="card-exp-mm">Expiry Month (MM) *</label>
+						<label class="block text-xs font-semibold text-muted-foreground mb-1" for="card-exp-mm">Expiry Month (MM) *</label>
 						<input
 							id="card-exp-mm"
 							type="text"
@@ -250,11 +238,11 @@
 							maxlength="2"
 							bind:value={expiryMonth}
 							placeholder="08"
-							class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm font-mono focus:border-[#573C96] focus:outline-none"
+							class="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm text-foreground font-mono focus:border-primary focus:outline-none"
 						/>
 					</div>
 					<div>
-						<label class="block text-xs font-medium text-slate-700 mb-1" for="card-exp-yy">Expiry Year (YY) *</label>
+						<label class="block text-xs font-semibold text-muted-foreground mb-1" for="card-exp-yy">Expiry Year (YY) *</label>
 						<input
 							id="card-exp-yy"
 							type="text"
@@ -264,34 +252,34 @@
 							maxlength="4"
 							bind:value={expiryYear}
 							placeholder="29"
-							class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm font-mono focus:border-[#573C96] focus:outline-none"
+							class="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm text-foreground font-mono focus:border-primary focus:outline-none"
 						/>
 					</div>
 				</div>
 			</div>
 
 			<div class="pt-1">
-				<label class="inline-flex items-center gap-2 text-sm text-slate-700 cursor-pointer">
-					<input type="checkbox" bind:checked={isDefault} class="rounded border-slate-300 text-[#573C96]" />
+				<label class="inline-flex items-center gap-2 text-sm text-muted-foreground cursor-pointer">
+					<input type="checkbox" bind:checked={isDefault} class="rounded border-input text-primary" />
 					Set as default card for live browser payment autofill
 				</label>
 			</div>
 
-			<div class="flex justify-end gap-2 pt-2">
+			<div class="flex justify-end gap-2 pt-2 border-t border-border">
 				<button
 					type="button"
 					onclick={() => {
 						showForm = false;
 						cardNumber = '';
 					}}
-					class="rounded-md border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+					class="rounded-lg border border-border bg-card px-4 py-2 text-sm font-medium text-foreground hover:bg-muted cursor-pointer"
 				>
 					Cancel
 				</button>
 				<button
 					type="submit"
 					disabled={busy}
-					class="rounded-md bg-[#573C96] px-5 py-2 text-sm font-semibold text-white hover:bg-[#493180] disabled:opacity-60 cursor-pointer"
+					class="rounded-lg bg-primary px-5 py-2 text-sm font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-60 cursor-pointer"
 				>
 					{busy ? 'Saving...' : editingId ? 'Update Card' : 'Save Encrypted Card'}
 				</button>
@@ -299,28 +287,28 @@
 		</form>
 	{/if}
 
-	<div class="flex flex-wrap items-center justify-between gap-3 mb-4">
-		<div class="text-xs text-slate-600">
+	<div class="flex flex-wrap items-center justify-between gap-3">
+		<div class="text-xs text-muted-foreground">
 			Showing {cards.length} {cards.length === 1 ? 'card profile' : 'card profiles'}
 		</div>
 
 		{#if isAdmin}
-			<label class="inline-flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
-				<input type="checkbox" bind:checked={includeInactive} onchange={loadCards} class="rounded border-slate-300" />
+			<label class="inline-flex items-center gap-2 text-xs text-muted-foreground cursor-pointer">
+				<input type="checkbox" bind:checked={includeInactive} onchange={loadCards} class="rounded border-input" />
 				Show inactive cards
 			</label>
 		{/if}
 	</div>
 
 	{#if loading}
-		<div class="rounded-lg border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
+		<div class="rounded-xl border border-border bg-card p-8 text-center text-sm text-muted-foreground">
 			Loading corporate cards...
 		</div>
 	{:else if cards.length === 0}
-		<div class="rounded-lg border border-dashed border-slate-300 bg-white p-10 text-center">
-			<CreditCard class="w-8 h-8 text-slate-400 mx-auto mb-2" />
-			<p class="text-sm font-medium text-slate-700">No corporate cards saved yet.</p>
-			<p class="text-xs text-slate-500 mt-1">
+		<div class="rounded-xl border border-dashed border-border bg-card p-10 text-center">
+			<CreditCard class="w-8 h-8 text-muted-foreground mx-auto mb-2" />
+			<p class="text-sm font-medium text-foreground">No corporate cards saved yet.</p>
+			<p class="text-xs text-muted-foreground mt-1">
 				{isAdmin
 					? 'Add a predefined corporate card to autofill Cardholder Name, Card Number, and Expiry MM/YY during payment.'
 					: 'Ask an Administrator to add a corporate card profile.'}
@@ -329,29 +317,26 @@
 	{:else}
 		<div class="space-y-3">
 			{#each cards as card (card.id)}
-				<div class="rounded-lg border border-slate-200 bg-white p-4 flex flex-wrap items-center justify-between gap-4 {!card.isActive ? 'opacity-60' : ''}">
+				<div class="rounded-xl border border-border bg-card p-4 flex flex-wrap items-center justify-between gap-4 shadow-xs {!card.isActive ? 'opacity-60' : ''}">
 					<div class="min-w-[240px] flex-1">
 						<div class="flex flex-wrap items-center gap-2">
-							<span class="font-semibold text-slate-900">{card.label}</span>
-							<span class="inline-flex items-center rounded bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-700">
-								{card.cardBrand}
-							</span>
+							<span class="font-semibold text-foreground">{card.label}</span>
 							{#if card.isDefault}
-								<span class="inline-flex items-center gap-1 rounded bg-amber-50 border border-amber-200 px-2 py-0.5 text-[11px] font-medium text-amber-800">
+								<span class="inline-flex items-center gap-1 rounded bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 px-2 py-0.5 text-[11px] font-medium text-amber-800 dark:text-amber-300">
 									<Star class="w-3 h-3 fill-amber-500 text-amber-500" /> Default
 								</span>
 							{/if}
 							{#if !card.isActive}
-								<span class="inline-flex items-center rounded bg-rose-50 border border-rose-200 px-2 py-0.5 text-[11px] font-medium text-rose-700">
+								<span class="inline-flex items-center rounded bg-destructive/10 border border-destructive/20 px-2 py-0.5 text-[11px] font-medium text-destructive">
 									Inactive
 								</span>
 							{/if}
 						</div>
 
-						<div class="mt-1.5 text-xs text-slate-600 flex flex-wrap gap-x-4 gap-y-1">
-							<span class="font-mono text-slate-900 font-medium">{card.maskedCardNumber}</span>
-							<span>Holder: <strong class="text-slate-800">{card.cardholderName}</strong></span>
-							<span>Expiry: <strong class="text-slate-800">{card.expiryMonth}/{card.expiryYear}</strong></span>
+						<div class="mt-1.5 text-xs text-muted-foreground flex flex-wrap gap-x-4 gap-y-1">
+							<span class="font-mono text-foreground font-medium">{card.maskedCardNumber}</span>
+							<span>Holder: <strong class="text-foreground">{card.cardholderName}</strong></span>
+							<span>Expiry: <strong class="text-foreground">{card.expiryMonth}/{card.expiryYear}</strong></span>
 						</div>
 					</div>
 
@@ -362,7 +347,7 @@
 									type="button"
 									disabled={busy}
 									onclick={() => handleSetDefault(card)}
-									class="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+									class="inline-flex items-center gap-1 rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs font-medium text-foreground hover:bg-muted cursor-pointer"
 								>
 									<Star class="w-3.5 h-3.5" /> Set Default
 								</button>
@@ -371,7 +356,7 @@
 								type="button"
 								disabled={busy}
 								onclick={() => openEdit(card)}
-								class="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+								class="inline-flex items-center gap-1 rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs font-medium text-foreground hover:bg-muted cursor-pointer"
 							>
 								<Pencil class="w-3.5 h-3.5" /> Edit
 							</button>
@@ -379,7 +364,7 @@
 								type="button"
 								disabled={busy}
 								onclick={() => handleDeactivate(card)}
-								class="inline-flex items-center gap-1 rounded border border-rose-200 bg-white px-2.5 py-1.5 text-xs font-medium text-rose-700 hover:bg-rose-50 cursor-pointer"
+								class="inline-flex items-center gap-1 rounded-lg border border-destructive/30 bg-card px-2.5 py-1.5 text-xs font-medium text-destructive hover:bg-destructive/10 cursor-pointer"
 							>
 								<Ban class="w-3.5 h-3.5" /> Deactivate
 							</button>

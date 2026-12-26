@@ -85,17 +85,6 @@
 
 	let validationErrors = $state<string[]>([]);
 
-	function provenanceLabel(fieldKey: string): string | null {
-		return applicant.fieldProvenance?.[fieldKey] ?? null;
-	}
-
-	function provenanceClass(source: string | null): string {
-		if (source === 'MRZ') return 'bg-emerald-50 text-emerald-700 border-emerald-200';
-		if (source === 'Visual OCR') return 'bg-sky-50 text-sky-700 border-sky-200';
-		if (source === 'Operator') return 'bg-slate-100 text-slate-700 border-slate-200';
-		return 'bg-slate-100 text-slate-700 border-slate-200';
-	}
-
 	function validateBeforeVerify(): boolean {
 		const errs: string[] = [];
 		const isoRe = /^\d{4}-\d{2}-\d{2}$/;
@@ -133,43 +122,45 @@
 	}
 </script>
 
-<div class="space-y-3" oninput={onMarkDirty} onchange={onMarkDirty}>
-	<div class="flex flex-wrap items-center justify-between gap-2">
-		<div class="flex flex-wrap items-center gap-2">
-			{#if applicant.mrzVerified}
-				<span class="inline-flex items-center gap-1 text-xs font-medium text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full">
-					<CheckCircle2 class="w-3 h-3" />
-					MRZ Verified
-				</span>
-			{:else}
-				<span class="inline-flex items-center gap-1 text-xs font-medium text-amber-800 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-full">
-					<AlertTriangle class="w-3 h-3" />
-					Check MRZ Carefully
-				</span>
-			{/if}
+<div class="space-y-2.5" oninput={onMarkDirty} onchange={onMarkDirty}>
+	{#if !isPrintAndPay}
+		<div class="flex flex-wrap items-center justify-between gap-2">
+			<div class="flex flex-wrap items-center gap-2">
+				{#if applicant.mrzVerified}
+					<span class="inline-flex items-center gap-1 text-xs font-medium text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full">
+						<CheckCircle2 class="w-3 h-3" />
+						MRZ Verified
+					</span>
+				{:else}
+					<span class="inline-flex items-center gap-1 text-xs font-medium text-amber-800 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-full">
+						<AlertTriangle class="w-3 h-3" />
+						Check MRZ Carefully
+					</span>
+				{/if}
 
-			{#if applicant.isHumanVerified && !isDirty}
-				<span class="inline-flex items-center gap-1 text-xs font-medium text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full">
-					<CheckCircle2 class="w-3 h-3" />
-					Verified for Extension
-				</span>
-			{:else}
-				<span class="inline-flex items-center gap-1 text-xs font-medium text-amber-800 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-full">
-					<ShieldAlert class="w-3 h-3" />
-					{isDirty ? 'Unsaved / Needs Confirmation' : 'Needs Verification'}
-				</span>
-			{/if}
+				{#if applicant.isHumanVerified && !isDirty}
+					<span class="inline-flex items-center gap-1 text-xs font-medium text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full">
+						<CheckCircle2 class="w-3 h-3" />
+						Verified for Extension
+					</span>
+				{:else}
+					<span class="inline-flex items-center gap-1 text-xs font-medium text-amber-800 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-full">
+						<ShieldAlert class="w-3 h-3" />
+						{isDirty ? 'Unsaved / Needs Confirmation' : 'Needs Verification'}
+					</span>
+				{/if}
+			</div>
+
+			<button
+				type="button"
+				onclick={onDelete}
+				class="text-xs text-rose-700 hover:text-rose-900 inline-flex items-center gap-1 cursor-pointer"
+			>
+				<Trash2 class="w-3.5 h-3.5" />
+				Remove
+			</button>
 		</div>
-
-		<button
-			type="button"
-			onclick={onDelete}
-			class="text-xs text-rose-700 hover:text-rose-900 inline-flex items-center gap-1 cursor-pointer"
-		>
-			<Trash2 class="w-3.5 h-3.5" />
-			Remove
-		</button>
-	</div>
+	{/if}
 
 	{#if applicant.ocrWarnings.length > 0}
 		<div class="rounded-md bg-amber-50 border border-amber-200 px-3 py-2 text-xs text-amber-900 space-y-0.5">
@@ -189,34 +180,24 @@
 
 	{#if isPrintAndPay}
 		<!-- Print & Pay Visa: Compact 2x2 grid (Govt Ref No., Passport No. | Date of Birth, Save/Verify) -->
-		<div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end text-xs">
+		<div class="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end text-xs">
 			<div>
-				<label for="d-extref" class="block text-[11px] font-medium text-slate-600 mb-0.5">Govt Application Ref No.</label>
+				<label for="d-extref" class="block text-xs font-medium text-slate-600 mb-1">Govt Application Ref No.</label>
 				<input
 					id="d-extref"
 					value={externalRef}
 					oninput={(e) => onExternalRefChange?.(e.currentTarget.value)}
 					placeholder="e.g. 9583466"
-					class="w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-xs font-mono"
+					class="w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-sm font-mono"
 				/>
 			</div>
 			<div>
-				<div class="flex items-center justify-between gap-1 mb-0.5">
-					<label for={`pp-${applicant.id}`} class="text-[11px] font-medium text-slate-600">Passport No. *</label>
-					{#if provenanceLabel('passportNumber')}
-						<span class="rounded-full border px-1.5 text-[10px] {provenanceClass(provenanceLabel('passportNumber'))}">{provenanceLabel('passportNumber')}</span>
-					{/if}
-				</div>
-				<input id={`pp-${applicant.id}`} bind:value={edit.passportNumber} class="w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-xs font-mono" />
+				<label for={`pp-${applicant.id}`} class="block text-xs font-medium text-slate-600 mb-1">Passport No. *</label>
+				<input id={`pp-${applicant.id}`} bind:value={edit.passportNumber} class="w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-sm font-mono" />
 			</div>
 			<div>
-				<div class="flex items-center justify-between gap-1 mb-0.5">
-					<label for={`dob-${applicant.id}`} class="text-[11px] font-medium text-slate-600">Date of Birth *</label>
-					{#if provenanceLabel('dateOfBirth')}
-						<span class="rounded-full border px-1.5 text-[10px] {provenanceClass(provenanceLabel('dateOfBirth'))}">{provenanceLabel('dateOfBirth')}</span>
-					{/if}
-				</div>
-				<input id={`dob-${applicant.id}`} type="date" bind:value={edit.dateOfBirth} class="w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-xs" />
+				<label for={`dob-${applicant.id}`} class="block text-xs font-medium text-slate-600 mb-1">Date of Birth *</label>
+				<input id={`dob-${applicant.id}`} type="date" bind:value={edit.dateOfBirth} class="w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-sm" />
 			</div>
 			<div class="flex items-center justify-end gap-2">
 				<button
@@ -224,7 +205,7 @@
 					disabled={saving}
 					onclick={handleSaveClick}
 					title="Save Progress"
-					class="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 cursor-pointer"
+					class="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 cursor-pointer"
 				>
 					<Save class="w-3.5 h-3.5" />
 					{saving ? 'Saving...' : 'Save'}
@@ -233,7 +214,7 @@
 					type="button"
 					disabled={saving}
 					onclick={handleVerifyClick}
-					class="inline-flex items-center gap-1 rounded-md bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800 cursor-pointer whitespace-nowrap"
+					class="inline-flex items-center gap-1.5 rounded-md bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800 cursor-pointer whitespace-nowrap"
 				>
 					<CheckCircle2 class="w-3.5 h-3.5" />
 					{saving ? 'Saving...' : 'Verify'}
@@ -243,9 +224,8 @@
 	{:else}
 		<!-- 3. Personal Information -->
 		<details open class="rounded-md border border-slate-200 bg-slate-50/50">
-		<summary class="px-3 py-2 text-xs font-semibold text-slate-900 cursor-pointer select-none flex items-center justify-between">
-			<span>3. Personal Information</span>
-			<span class="text-[11px] font-normal text-slate-600">Required: Name, Gender, DOB, Nationality</span>
+		<summary class="px-3 py-2 text-xs font-semibold text-slate-900 cursor-pointer select-none">
+			3. Personal Information
 		</summary>
 		<div class="p-3 pt-2 border-t border-slate-200 bg-white grid grid-cols-2 sm:grid-cols-3 gap-2.5 text-sm">
 			<div>
@@ -253,12 +233,7 @@
 				<input id={`prefix-${applicant.id}`} bind:value={edit.prefix} class="w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-sm" />
 			</div>
 			<div>
-				<div class="flex items-center justify-between gap-1 mb-1">
-					<label for={`fname-${applicant.id}`} class="text-xs text-slate-600">First Name *</label>
-					{#if provenanceLabel('firstName')}
-						<span class="rounded-full border px-1.5 text-[10px] {provenanceClass(provenanceLabel('firstName'))}">{provenanceLabel('firstName')}</span>
-					{/if}
-				</div>
+				<label for={`fname-${applicant.id}`} class="block text-xs text-slate-600 mb-1">First Name *</label>
 				<input id={`fname-${applicant.id}`} bind:value={edit.firstName} class="w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-sm" />
 			</div>
 			<div>
@@ -270,21 +245,11 @@
 				<input id={`oname-${applicant.id}`} bind:value={edit.otherName} class="w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-sm" />
 			</div>
 			<div>
-				<div class="flex items-center justify-between gap-1 mb-1">
-					<label for={`lname-${applicant.id}`} class="text-xs text-slate-600">Family / Last Name *</label>
-					{#if provenanceLabel('lastName')}
-						<span class="rounded-full border px-1.5 text-[10px] {provenanceClass(provenanceLabel('lastName'))}">{provenanceLabel('lastName')}</span>
-					{/if}
-				</div>
+				<label for={`lname-${applicant.id}`} class="block text-xs text-slate-600 mb-1">Family / Last Name *</label>
 				<input id={`lname-${applicant.id}`} bind:value={edit.lastName} class="w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-sm" />
 			</div>
 			<div>
-				<div class="flex items-center justify-between gap-1 mb-1">
-					<label for={`gen-${applicant.id}`} class="text-xs text-slate-600">Gender *</label>
-					{#if provenanceLabel('gender')}
-						<span class="rounded-full border px-1.5 text-[10px] {provenanceClass(provenanceLabel('gender'))}">{provenanceLabel('gender')}</span>
-					{/if}
-				</div>
+				<label for={`gen-${applicant.id}`} class="block text-xs text-slate-600 mb-1">Gender *</label>
 				<select id={`gen-${applicant.id}`} bind:value={edit.gender} class="w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-sm bg-white">
 					<option value="Male">Male</option>
 					<option value="Female">Female</option>
@@ -314,21 +279,11 @@
 				<input id={`nat-${applicant.id}`} bind:value={edit.nationality} class="w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-sm" />
 			</div>
 			<div>
-				<div class="flex items-center justify-between gap-1 mb-1">
-					<label for={`dob-${applicant.id}`} class="text-xs text-slate-600">Date of Birth *</label>
-					{#if provenanceLabel('dateOfBirth')}
-						<span class="rounded-full border px-1.5 text-[10px] {provenanceClass(provenanceLabel('dateOfBirth'))}">{provenanceLabel('dateOfBirth')}</span>
-					{/if}
-				</div>
+				<label for={`dob-${applicant.id}`} class="block text-xs text-slate-600 mb-1">Date of Birth *</label>
 				<input id={`dob-${applicant.id}`} type="date" bind:value={edit.dateOfBirth} class="w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-sm" />
 			</div>
 			<div>
-				<div class="flex items-center justify-between gap-1 mb-1">
-					<label for={`pob-${applicant.id}`} class="text-xs text-slate-600">Place of Birth {isSaudiVfs ? '*' : ''}</label>
-					{#if provenanceLabel('placeOfBirth')}
-						<span class="rounded-full border px-1.5 text-[10px] {provenanceClass(provenanceLabel('placeOfBirth'))}">{provenanceLabel('placeOfBirth')}</span>
-					{/if}
-				</div>
+				<label for={`pob-${applicant.id}`} class="block text-xs text-slate-600 mb-1">Place of Birth {isSaudiVfs ? '*' : ''}</label>
 				<input id={`pob-${applicant.id}`} bind:value={edit.placeOfBirth} class="w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-sm" />
 			</div>
 		</div>
@@ -336,46 +291,25 @@
 
 	<!-- 4. Passport Information -->
 	<details open class="rounded-md border border-slate-200 bg-slate-50/50">
-		<summary class="px-3 py-2 text-xs font-semibold text-slate-900 cursor-pointer select-none flex items-center justify-between">
-			<span>4. Passport Information</span>
-			<span class="text-[11px] font-normal text-slate-600">OCR + Back Page Support</span>
+		<summary class="px-3 py-2 text-xs font-semibold text-slate-900 cursor-pointer select-none">
+			4. Passport Information
 		</summary>
 		<div class="p-3 pt-2 border-t border-slate-200 bg-white space-y-3">
 			<div class="grid grid-cols-2 sm:grid-cols-3 gap-2.5 text-sm">
 				<div>
-					<div class="flex items-center justify-between gap-1 mb-1">
-						<label for={`pp-${applicant.id}`} class="text-xs text-slate-600">Passport No. *</label>
-						{#if provenanceLabel('passportNumber')}
-							<span class="rounded-full border px-1.5 text-[10px] {provenanceClass(provenanceLabel('passportNumber'))}">{provenanceLabel('passportNumber')}</span>
-						{/if}
-					</div>
+					<label for={`pp-${applicant.id}`} class="block text-xs text-slate-600 mb-1">Passport No. *</label>
 					<input id={`pp-${applicant.id}`} bind:value={edit.passportNumber} class="w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-sm" />
 				</div>
 				<div>
-					<div class="flex items-center justify-between gap-1 mb-1">
-						<label for={`iss-${applicant.id}`} class="text-xs text-slate-600">Issue Date {isSaudiVfs ? '*' : ''}</label>
-						{#if provenanceLabel('issueDate')}
-							<span class="rounded-full border px-1.5 text-[10px] {provenanceClass(provenanceLabel('issueDate'))}">{provenanceLabel('issueDate')}</span>
-						{/if}
-					</div>
+					<label for={`iss-${applicant.id}`} class="block text-xs text-slate-600 mb-1">Issue Date {isSaudiVfs ? '*' : ''}</label>
 					<input id={`iss-${applicant.id}`} type="date" bind:value={edit.issueDate} class="w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-sm" />
 				</div>
 				<div>
-					<div class="flex items-center justify-between gap-1 mb-1">
-						<label for={`exp-${applicant.id}`} class="text-xs text-slate-600">Expiry Date *</label>
-						{#if provenanceLabel('expiryDate')}
-							<span class="rounded-full border px-1.5 text-[10px] {provenanceClass(provenanceLabel('expiryDate'))}">{provenanceLabel('expiryDate')}</span>
-						{/if}
-					</div>
+					<label for={`exp-${applicant.id}`} class="block text-xs text-slate-600 mb-1">Expiry Date *</label>
 					<input id={`exp-${applicant.id}`} type="date" bind:value={edit.expiryDate} class="w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-sm" />
 				</div>
 				<div>
-					<div class="flex items-center justify-between gap-1 mb-1">
-						<label for={`poi-${applicant.id}`} class="text-xs text-slate-600">Place of Issue {isSaudiVfs ? '*' : ''}</label>
-						{#if provenanceLabel('placeOfIssue')}
-							<span class="rounded-full border px-1.5 text-[10px] {provenanceClass(provenanceLabel('placeOfIssue'))}">{provenanceLabel('placeOfIssue')}</span>
-						{/if}
-					</div>
+					<label for={`poi-${applicant.id}`} class="block text-xs text-slate-600 mb-1">Place of Issue {isSaudiVfs ? '*' : ''}</label>
 					<input id={`poi-${applicant.id}`} bind:value={edit.placeOfIssue} class="w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-sm" />
 				</div>
 				<div>

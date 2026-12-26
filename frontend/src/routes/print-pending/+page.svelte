@@ -8,6 +8,8 @@
 		type PrintPendingVisaItem,
 		type PrintPendingVisaListResponse
 	} from '$lib/api';
+	import PageHeader from '$lib/components/PageHeader.svelte';
+	import KpiCard from '$lib/components/KpiCard.svelte';
 	import {
 		AlertTriangle,
 		ArrowRight,
@@ -71,6 +73,10 @@
 		);
 	}
 
+	function rowKeyOf(item: PrintPendingVisaItem): string {
+		return `${item.visaApplicationId}:${item.applicantId}`;
+	}
+
 	function formatDate(iso?: string | null): string {
 		if (!iso) return '—';
 		const d = new Date(iso);
@@ -87,107 +93,89 @@
 	});
 </script>
 
-<div class="max-w-7xl mx-auto px-6 py-8 space-y-6">
-	<div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-		<div>
-			<h1 class="text-2xl font-semibold text-slate-900 flex items-center gap-2.5">
-				<Printer class="w-6 h-6 text-[#573C96]" />
-				<span>Print Pending Visas</span>
-			</h1>
-			<p class="text-sm text-slate-600 mt-1">
-				Approved Bahrain eVisas awaiting fee payment and printing via <span class="font-medium text-slate-800">evisa.gov.bh</span> (Pay For Application).
-			</p>
-		</div>
-
+<div class="max-w-7xl mx-auto space-y-6">
+	<PageHeader title="Print Pending Visas">
 		<button
 			type="button"
 			onclick={() => void loadQueue()}
 			disabled={loading}
-			class="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-60 cursor-pointer"
+			class="inline-flex items-center gap-2 rounded-lg border border-border bg-card px-4 py-2.5 text-sm font-medium text-foreground hover:bg-muted transition-colors disabled:opacity-60 cursor-pointer"
 		>
 			<RefreshCw class="w-4 h-4 {loading ? 'animate-spin' : ''}" />
 			Refresh Queue
 		</button>
-	</div>
+	</PageHeader>
 
-	<!-- Summary Strip -->
+	<!-- Summary KPI Strip -->
 	<div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
-		<div class="bg-white border border-slate-200 rounded-xl p-4 flex items-center justify-between">
-			<div>
-				<div class="text-xs font-medium text-slate-500 uppercase tracking-wider">Approved Awaiting Print</div>
-				<div class="text-2xl font-bold text-slate-900 mt-1">{data?.totalCount ?? 0}</div>
-			</div>
-			<div class="h-10 w-10 rounded-lg bg-[#573C96]/10 text-[#573C96] flex items-center justify-center">
-				<Printer class="w-5 h-5" />
-			</div>
-		</div>
+		<KpiCard
+			title="Approved Awaiting Print"
+			value={data?.totalCount ?? 0}
+			tone="violet"
+		>
+			{#snippet icon()}<Printer class="w-5 h-5" />{/snippet}
+		</KpiCard>
 
-		<div class="bg-white border border-emerald-200 rounded-xl p-4 flex items-center justify-between">
-			<div>
-				<div class="text-xs font-medium text-emerald-700 uppercase tracking-wider">Ready to Autofill</div>
-				<div class="text-2xl font-bold text-emerald-700 mt-1">
-					{Math.max(0, (data?.totalCount ?? 0) - (data?.missingGovtDataCount ?? 0))}
-				</div>
-			</div>
-			<div class="h-10 w-10 rounded-lg bg-emerald-50 text-emerald-700 flex items-center justify-center">
-				<CheckCircle2 class="w-5 h-5" />
-			</div>
-		</div>
+		<KpiCard
+			title="Ready to Autofill"
+			value={Math.max(0, (data?.totalCount ?? 0) - (data?.missingGovtDataCount ?? 0))}
+			tone="emerald"
+		>
+			{#snippet icon()}<CheckCircle2 class="w-5 h-5" />{/snippet}
+		</KpiCard>
 
-		<div class="bg-white border border-amber-200 rounded-xl p-4 flex items-center justify-between">
-			<div>
-				<div class="text-xs font-medium text-amber-800 uppercase tracking-wider">Missing Govt Ref / Data</div>
-				<div class="text-2xl font-bold text-amber-800 mt-1">{data?.missingGovtDataCount ?? 0}</div>
-			</div>
-			<div class="h-10 w-10 rounded-lg bg-amber-50 text-amber-700 flex items-center justify-center">
-				<AlertTriangle class="w-5 h-5" />
-			</div>
-		</div>
+		<KpiCard
+			title="Missing Govt Ref / Data"
+			value={data?.missingGovtDataCount ?? 0}
+			tone="amber"
+		>
+			{#snippet icon()}<AlertTriangle class="w-5 h-5" />{/snippet}
+		</KpiCard>
 	</div>
 
 	<!-- Search Bar -->
-	<div class="bg-white border border-slate-200 rounded-xl p-4">
+	<div class="bg-card border border-border rounded-xl p-4">
 		<div class="relative max-w-lg">
-			<Search class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+			<Search class="w-4 h-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
 			<input
 				type="text"
 				placeholder="Search Document No., Applicant, Passport No., Govt Ref, or Head..."
 				value={searchQuery}
 				oninput={(e) => handleSearchInput(e.currentTarget.value)}
-				class="w-full rounded-lg border border-slate-300 bg-white pl-9 pr-3 py-2 text-sm text-slate-900 focus:outline-none focus:border-[#573C96]"
+				class="w-full rounded-lg border border-input bg-background pl-9 pr-3 py-2 text-sm text-foreground placeholder-muted-foreground focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/15"
 			/>
 		</div>
 	</div>
 
 	{#if errorMsg}
-		<div class="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+		<div class="rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
 			{errorMsg}
 		</div>
 	{/if}
 
 	{#if data && (!data.salesPortalConfigured || !data.salesPortalReachable)}
-		<div class="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 flex items-center gap-2">
-			<AlertTriangle class="w-4 h-4 shrink-0 text-amber-700" />
+		<div class="rounded-xl border border-amber-300 dark:border-amber-700/60 bg-amber-50 dark:bg-amber-950/40 px-4 py-3 text-sm text-amber-900 dark:text-amber-200 flex items-center gap-2">
+			<AlertTriangle class="w-4 h-4 shrink-0 text-amber-700 dark:text-amber-400" />
 			<span>{data.notice || 'Unable to connect to Sales Portal to retrieve Approved Bahrain visas.'}</span>
 		</div>
 	{/if}
 
-	<div class="bg-white border border-slate-200 rounded-xl overflow-hidden">
+	<div class="bg-card border border-border rounded-xl overflow-hidden shadow-xs">
 		{#if loading && !data}
-			<div class="p-10 text-center text-sm text-slate-500">Loading Approved Bahrain visas...</div>
+			<div class="p-10 text-center text-sm text-muted-foreground">Loading Approved Bahrain visas...</div>
 		{:else if !data || data.items.length === 0}
 			<div class="p-12 text-center space-y-2">
-				<FileText class="w-8 h-8 text-slate-400 mx-auto" />
-				<div class="text-base font-medium text-slate-900">No Approved Bahrain visas pending print</div>
-				<p class="text-sm text-slate-600 max-w-md mx-auto">
-					Once a Bahrain visa reaches <span class="font-medium text-slate-800">Approved</span> status, it will appear here for live eVisa payment and printing.
+				<FileText class="w-8 h-8 text-muted-foreground mx-auto" />
+				<div class="text-base font-semibold text-foreground">No Approved Bahrain visas pending print</div>
+				<p class="text-sm text-muted-foreground max-w-md mx-auto">
+					Once a Bahrain visa reaches <span class="font-medium text-foreground">Approved</span> status, it will appear here for live eVisa payment and printing.
 				</p>
 			</div>
 		{:else}
 			<div class="overflow-x-auto">
 				<table class="w-full text-left border-collapse">
 					<thead>
-						<tr class="border-b border-slate-200 bg-slate-50 text-xs font-medium text-slate-600">
+						<tr class="border-b border-border bg-muted/50 text-xs font-semibold text-muted-foreground uppercase tracking-wider">
 							<th class="py-3 px-4">Booking / Package</th>
 							<th class="py-3 px-4">Applicant</th>
 							<th class="py-3 px-4">Passport / Nationality / DOB</th>
@@ -197,25 +185,23 @@
 							<th class="py-3 px-4 text-right">Action</th>
 						</tr>
 					</thead>
-					<tbody class="divide-y divide-slate-200 text-sm">
+					<tbody class="divide-y divide-border text-sm">
 						{#each data.items as item (`${item.visaApplicationId}:${item.applicantId}`)}
-							{@const ready = isReadyForPayPrint(item)}
-							{@const rowKey = `${item.visaApplicationId}:${item.applicantId}`}
-							<tr class="hover:bg-slate-50 transition-colors">
+							<tr class="hover:bg-muted/30 transition-colors">
 								<td class="py-3.5 px-4">
-									<div class="font-mono text-xs font-semibold text-slate-900">{item.documentNumber}</div>
-									<div class="text-xs text-slate-600 mt-0.5">{item.visaPackName || 'Bahrain eVisa'}</div>
+									<div class="font-mono text-xs font-semibold text-foreground">{item.documentNumber}</div>
+									<div class="text-xs text-muted-foreground mt-0.5">{item.visaPackName || 'Bahrain eVisa'}</div>
 									{#if item.createdAtUtc}
-										<div class="text-[11px] text-slate-500 mt-0.5">{formatDate(item.createdAtUtc)}</div>
+										<div class="text-[11px] text-muted-foreground mt-0.5">{formatDate(item.createdAtUtc)}</div>
 									{/if}
 								</td>
 
-								<td class="py-3.5 px-4 font-medium text-slate-900">
+								<td class="py-3.5 px-4 font-medium text-foreground">
 									{item.applicantFullName}
 								</td>
 
-								<td class="py-3.5 px-4 text-xs text-slate-700 space-y-0.5">
-									<div class="font-mono font-semibold text-slate-900">
+								<td class="py-3.5 px-4 text-xs text-muted-foreground space-y-0.5">
+									<div class="font-mono font-semibold text-foreground">
 										{item.passportNo || 'Missing Passport'}
 									</div>
 									<div>
@@ -225,11 +211,11 @@
 
 								<td class="py-3.5 px-4">
 									{#if item.govtFeeReference}
-										<span class="font-mono text-xs font-semibold text-slate-900 bg-slate-100 border border-slate-200 px-2 py-0.5 rounded">
+										<span class="font-mono text-xs font-semibold text-foreground bg-muted border border-border px-2 py-0.5 rounded">
 											{item.govtFeeReference}
 										</span>
 									{:else}
-										<span class="inline-flex items-center gap-1 text-xs font-medium text-amber-800 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded">
+										<span class="inline-flex items-center gap-1 text-xs font-medium text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 px-2 py-0.5 rounded">
 											<AlertTriangle class="w-3 h-3" />
 											Missing Govt Ref
 										</span>
@@ -237,8 +223,8 @@
 								</td>
 
 								<td class="py-3.5 px-4 text-xs">
-									<div class="font-medium text-slate-900">{item.headName}</div>
-									<div class="text-slate-600">
+									<div class="font-medium text-foreground">{item.headName}</div>
+									<div class="text-muted-foreground">
 										{item.salesmanName} · <span class="capitalize">{item.paymentStatus}</span>
 									</div>
 								</td>
@@ -250,16 +236,14 @@
 												{stageLabel(item.existingDraftStage)}
 											</span>
 											{#if item.hasActiveBrowserSession}
-												<span class="inline-flex items-center gap-1 text-[11px] font-medium text-sky-700">
+												<span class="inline-flex items-center gap-1 text-[11px] font-medium text-sky-600 dark:text-sky-400">
 													<MonitorPlay class="w-3 h-3" />
 													Live
 												</span>
 											{/if}
 										</div>
 									{:else}
-										<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium border bg-emerald-50 text-emerald-700 border-emerald-200">
-											Approved
-										</span>
+										<span class="text-xs text-muted-foreground">—</span>
 									{/if}
 								</td>
 
@@ -268,13 +252,13 @@
 										type="button"
 										disabled={preparingKey !== null}
 										onclick={() => void handlePayAndPrint(item)}
-										class="inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors cursor-pointer disabled:opacity-60 {ready
-											? 'bg-[#573C96] text-white hover:bg-[#493082]'
-											: 'border border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100'}"
+										class="inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors cursor-pointer disabled:opacity-60 {isReadyForPayPrint(item)
+											? 'bg-primary text-primary-foreground hover:bg-primary/90'
+											: 'border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/50 text-amber-900 dark:text-amber-200 hover:bg-amber-100'}"
 									>
 										<CreditCard class="w-3.5 h-3.5" />
 										<span>
-											{preparingKey === rowKey
+											{preparingKey === rowKeyOf(item)
 												? 'Opening Studio...'
 												: item.existingDraftId
 													? 'Resume Pay & Print'

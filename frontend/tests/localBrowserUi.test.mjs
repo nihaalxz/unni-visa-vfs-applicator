@@ -613,17 +613,29 @@ test('BahrainVisaPayPrint page hides full-visa fields and shows only Print & Pay
 		await dialog.getByRole('button', { name: 'Close' }).click();
 		assert.equal(await page.getByRole('dialog', { name: 'Passport Preview' }).count(), 0);
 
-		// Switch to Embedded Browser and verify unified compact card is above & Live portal browser is centered main element
+		// Switch to Embedded Browser and verify aligned edges, removed badges/subtitles & centered browser
 		await page.getByRole('radio', { name: /Embedded Browser/i }).click();
 		assert.equal(await page.locator('[data-section="application-settings"]').count(), 0, 'Separate 1. Application Settings card should be merged for BahrainVisaPayPrint');
 		const applicantsBox = await page.locator('[data-section="applicants-panel"]').boundingBox();
 		const browserBox = await page.locator('[data-section="live-portal-browser"]').boundingBox();
 		assert.ok(applicantsBox && browserBox);
 		assert.ok(applicantsBox.y + applicantsBox.height <= browserBox.y + 4, 'Compact applicant card must appear above Live portal browser');
-		const viewportWidth = page.viewportSize()?.width ?? 1280;
-		const leftGap = browserBox.x;
-		const rightGap = viewportWidth - (browserBox.x + browserBox.width);
-		assert.ok(Math.abs(leftGap - rightGap) < 16, `Expected Live portal browser to be horizontally centered (leftGap=${leftGap}, rightGap=${rightGap})`);
+		assert.ok(Math.abs(applicantsBox.x - browserBox.x) <= 2, 'Left edge of top card and Live portal browser must align');
+		assert.ok(Math.abs(applicantsBox.width - browserBox.width) <= 2, 'Width of top card and Live portal browser must match');
+		const mainBox = await page.locator('main').boundingBox();
+		assert.ok(mainBox);
+		const leftGap = browserBox.x - mainBox.x;
+		const rightGap = mainBox.x + mainBox.width - (browserBox.x + browserBox.width);
+		assert.ok(Math.abs(leftGap - rightGap) < 16, `Expected Live portal browser to be horizontally centered in main area (leftGap=${leftGap}, rightGap=${rightGap})`);
+
+		for (const clutterText of [
+			'Check MRZ Carefully',
+			'Verified for Extension',
+			'Applicant & Reference Info',
+			'Interact directly below for CAPTCHAs, slot picks, OTPs, and payment.'
+		]) {
+			assert.equal(await page.getByText(clutterText, { exact: false }).count(), 0, `Expected unnecessary text/badge "${clutterText}" to be removed`);
+		}
 
 		// Unneeded full-visa application fields & sections must be removed
 		for (const hiddenId of ['#d-cat', '#d-tdate', '#d-host', '#d-email', '#d-phone', '#d-inv', '#d-sponsor']) {
@@ -638,6 +650,100 @@ test('BahrainVisaPayPrint page hides full-visa fields and shows only Print & Pay
 		]) {
 			assert.equal(await page.getByText(hiddenHeading, { exact: true }).count(), 0, `Expected "${hiddenHeading}" to be hidden`);
 		}
+	} finally {
+		await browser.close();
+		server.close();
+	}
+});
+
+test('Login page renders empty credential inputs and no default password hint', async () => {
+	const buildDir = path.resolve(process.cwd(), 'build');
+	const { server, baseUrl } = await startStaticServer(buildDir);
+	const browser = await pw.chromium.launch({ headless: true });
+
+	try {
+		const page = await browser.newPage();
+		await page.goto(`${baseUrl}/login`, { waitUntil: 'networkidle' });
+		assert.equal(await page.locator('#email').inputValue(), '');
+		assert.equal(await page.locator('#password').inputValue(), '');
+		assert.equal(await page.getByText('Default local accounts:', { exact: false }).count(), 0);
+		assert.equal(await page.getByText('Operator@12345', { exact: false }).count(), 0);
+	} finally {
+		await browser.close();
+		server.close();
+	}
+});
+
+test('Home dashboard renders sister-portal sidebar, header, KPI strip, filters, and drafts table', async () => {
+	const buildDir = path.resolve(process.cwd(), 'build');
+	const { server, baseUrl } = await startStaticServer(buildDir);
+	const browser = await pw.chromium.launch({ headless: true });
+
+	try {
+		const context = await browser.newContext();
+		await context.addInitScript(() => {
+			localStorage.setItem('tx_applicator_token', 'fake-jwt-for-ui-test');
+			localStorage.setItem(
+				'tx_applicator_user',
+				JSON.stringify({ id: 1, name: 'Test Operator', email: 'op@test.local', role: 'Operator' })
+			);
+		});
+
+		const page = await context.newPage();
+		const draftsFixture = [
+			{
+				id: 1,
+				referenceCode: 'VFSAPP-0001',
+				targetType: 'SaudiVfs',
+				stage: 'OcrVerified',
+				primaryApplicantName: 'AHMED KHAN',
+				applicantCount: 1,
+				visaCategory: 'Tourism',
+				vfsCenter: 'Manama - Dana Mall',
+				externalReferenceNo: null,
+				hasActiveBrowserSession: false,
+				createdAtUtc: '2026-12-26T09:00:00Z',
+				updatedAtUtc: '2026-12-26T09:30:00Z'
+			},
+			{
+				id: 2,
+				referenceCode: 'BHRPRT-0002',
+				targetType: 'BahrainVisaPayPrint',
+				stage: 'Completed',
+				primaryApplicantName: 'FATIMA ALI',
+				applicantCount: 1,
+				visaCategory: 'Bahrain Pay & Print',
+				vfsCenter: null,
+				externalReferenceNo: '9591731',
+				hasActiveBrowserSession: true,
+				createdAtUtc: '2026-12-26T08:00:00Z',
+				updatedAtUtc: '2026-12-26T10:00:00Z'
+			}
+		];
+
+		await page.route('http://localhost:5155/api/**', async (route) => {
+			const url = new URL(route.request().url());
+			if (url.pathname === '/api/drafts') return route.fulfill({ json: draftsFixture });
+			if (url.pathname === '/api/presets') return route.fulfill({ json: [] });
+			return route.fulfill({ status: 404, json: { message: 'Not mocked' } });
+		});
+
+		await page.goto(`${baseUrl}/`, { waitUntil: 'networkidle' });
+		await page.getByRole('heading', { name: 'Guided Applications' }).waitFor();
+
+		// Sister-portal Sidebar + Header chrome
+		assert.equal(await page.getByLabel('Primary navigation').count(), 1);
+		assert.equal(await page.getByLabel('Toggle theme mode').count(), 1);
+
+		// KPI cards
+		for (const kpiTitle of ['Total Drafts', 'Pending Action', 'Live Sessions', 'Completed']) {
+			assert.equal(await page.getByText(kpiTitle, { exact: true }).count(), 1);
+		}
+
+		// Search filter
+		await page.getByPlaceholder(/Search reference, portal ref/i).fill('BHRPRT-0002');
+		assert.equal(await page.getByText('BHRPRT-0002').count(), 1);
+		assert.equal(await page.getByText('VFSAPP-0001').count(), 0);
 	} finally {
 		await browser.close();
 		server.close();

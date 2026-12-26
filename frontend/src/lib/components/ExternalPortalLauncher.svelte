@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { onDestroy } from 'svelte';
 	import { validateApprovedPortalUrl } from '$lib/portalUtils';
-	import { ExternalLink, Copy, Check, AlertTriangle, ShieldCheck } from 'lucide-svelte';
+	import { ExternalLink, Copy, Check, AlertTriangle } from 'lucide-svelte';
 
 	interface Props {
 		targetType: string;
@@ -50,27 +50,16 @@
 	});
 </script>
 
-<div class="rounded-lg border border-slate-200 bg-white p-4 space-y-3">
+<div class="rounded-xl border border-border bg-card p-4 space-y-3 shadow-xs">
 	<div class="flex flex-wrap items-center justify-between gap-3">
-		<div class="min-w-0 flex-1 space-y-1">
-			<div class="flex items-center gap-2">
-				<h3 class="text-sm font-semibold text-slate-900">Official External Portal</h3>
-				{#if validation.ok}
-					<span class="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[11px] font-medium text-emerald-800">
-						<ShieldCheck class="w-3 h-3" />
-						Verified HTTPS · {validation.host}
-					</span>
-				{/if}
-			</div>
-			<p class="text-xs text-slate-600">
-				Opens {targetLabelText} in your local Chrome or Edge tab so Cloudflare Turnstile, CAPTCHAs, and payments run natively.
-			</p>
+		<div class="min-w-0 flex-1 space-y-1.5">
+			<h3 class="text-sm font-semibold text-foreground">{targetLabelText}</h3>
 			{#if validation.ok}
-				<div class="text-xs text-slate-700 break-all bg-slate-50 border border-slate-200 rounded px-2.5 py-1.5">
+				<div class="text-xs text-muted-foreground break-all bg-muted/50 border border-border rounded-lg px-2.5 py-1.5 font-mono">
 					{validation.url}
 				</div>
 			{:else}
-				<div class="rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+				<div class="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
 					{validation.error}
 				</div>
 			{/if}

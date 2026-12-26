@@ -1094,12 +1094,12 @@
 	});
 </script>
 
-<div class="max-w-[1600px] mx-auto px-5 py-6 space-y-5">
+<div class="{browserMode === 'EmbeddedBrowser' && wideBrowser ? 'max-w-[1240px]' : 'max-w-[1600px]'} mx-auto space-y-4">
 	<div class="flex flex-wrap items-center justify-between gap-3">
 		<div class="flex items-center gap-3">
 			<a
 				href="/"
-				class="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
+				class="inline-flex items-center gap-1.5 rounded-lg border border-border bg-card px-3 py-1.5 text-sm font-medium text-foreground hover:bg-muted transition-colors"
 			>
 				<ArrowLeft class="w-4 h-4" />
 				Back
@@ -1108,16 +1108,16 @@
 			{#if draft}
 				<div>
 					<div class="flex items-center gap-2.5">
-						<h1 class="text-xl font-semibold text-slate-900">{draft.referenceCode}</h1>
+						<h1 class="text-xl font-bold tracking-tight text-foreground">{draft.referenceCode}</h1>
 						<span class="px-2.5 py-0.5 rounded-full text-xs font-medium border {stageBadgeClass(draft.stage)}">
 							{stageLabel(draft.stage)}
 						</span>
-						<span class="text-xs font-medium text-slate-600">
+						<span class="text-xs font-medium text-muted-foreground">
 							{targetLabel(draft.targetType)}
 						</span>
 					</div>
-					{#if draft.externalReferenceNo}
-						<div class="text-xs text-slate-600 mt-0.5">Submitted Portal Reference: {draft.externalReferenceNo}</div>
+					{#if draft.externalReferenceNo && (draft.targetType !== 'BahrainVisaPayPrint' || draft.stage === 'Completed')}
+						<div class="text-xs text-muted-foreground mt-0.5">Submitted Portal Reference: {draft.externalReferenceNo}</div>
 					{/if}
 				</div>
 			{/if}
@@ -1385,29 +1385,26 @@
 						? 'xl:col-span-12 order-1 w-full'
 						: 'xl:col-span-5 order-1'} bg-white border border-slate-200 rounded-lg px-4 py-3"
 				>
-					<div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+					<div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-center">
 						<!-- Left: Compact 2x2 prefilled info (Govt Ref No., Passport No., DOB, Save/Verify) -->
-						<div class="lg:col-span-7 min-w-0 space-y-2 flex flex-col justify-center">
-							<div class="flex flex-wrap items-center gap-2">
-								<h2 class="text-xs font-semibold text-slate-900 uppercase tracking-wide">Applicant & Reference Info</h2>
-								{#if draft.applicants.length > 1}
-									<div class="flex flex-wrap items-center gap-1" role="tablist" aria-label="Edit applicant">
-										{#each draft.applicants as app, idx (app.id)}
-											<button
-												type="button"
-												role="tab"
-												aria-selected={app.id === activeApplicant?.id}
-												onclick={() => (selectedApplicantId = app.id)}
-												class="rounded border px-2 py-0.5 text-[11px] font-semibold cursor-pointer {app.id === activeApplicant?.id
-													? 'border-sky-700 bg-sky-700 text-white'
-													: 'border-slate-300 bg-white text-slate-800 hover:bg-slate-50'}"
-											>
-												#{idx + 1}
-											</button>
-										{/each}
-									</div>
-								{/if}
-							</div>
+						<div class="lg:col-span-7 min-w-0 space-y-2">
+							{#if draft.applicants.length > 1}
+								<div class="flex flex-wrap items-center gap-1" role="tablist" aria-label="Edit applicant">
+									{#each draft.applicants as app, idx (app.id)}
+										<button
+											type="button"
+											role="tab"
+											aria-selected={app.id === activeApplicant?.id}
+											onclick={() => (selectedApplicantId = app.id)}
+											class="rounded border px-2 py-0.5 text-[11px] font-semibold cursor-pointer {app.id === activeApplicant?.id
+												? 'border-sky-700 bg-sky-700 text-white'
+												: 'border-slate-300 bg-white text-slate-800 hover:bg-slate-50'}"
+										>
+											Applicant #{idx + 1}
+										</button>
+									{/each}
+								</div>
+							{/if}
 
 							{#if draft.applicants.length === 0}
 								<form
@@ -1465,13 +1462,10 @@
 							data-section="inline-passport-preview"
 							class="lg:col-span-5 lg:border-l lg:border-slate-200 lg:pl-4 flex flex-col gap-2 justify-between"
 						>
-							<div class="flex flex-wrap items-center justify-between gap-2">
-								<div class="min-w-0">
-									<span class="text-xs font-semibold text-slate-900 uppercase tracking-wide">Passport Scan</span>
-									{#if activeApplicant?.passportFileName}
-										<span class="ml-1.5 text-[11px] text-slate-500 truncate">{activeApplicant.passportFileName}</span>
-									{/if}
-								</div>
+							<div class="flex items-center justify-between gap-2">
+								<span class="text-xs font-medium text-slate-600 truncate">
+									{activeApplicant?.passportFileName || 'Passport Document'}
+								</span>
 
 								<div class="flex items-center gap-1.5 shrink-0">
 									{#if activeApplicant?.passportFileName}
@@ -1506,8 +1500,8 @@
 							</div>
 
 							{#if !activeApplicant?.passportFileName}
-								<div class="rounded-md border border-dashed border-slate-300 bg-slate-50 px-3 py-4 text-center text-xs text-slate-600 flex items-center justify-center min-h-[108px]">
-									No passport scan attached yet. Upload one to auto-open and double-check details side-by-side.
+								<div class="rounded-md border border-dashed border-slate-300 bg-slate-50 px-3 py-4 text-center text-xs text-slate-500 flex items-center justify-center min-h-[88px]">
+									No passport file attached
 								</div>
 							{:else if inlinePassportLoading}
 								<div class="rounded-md border border-slate-200 bg-slate-50 px-3 py-6 text-center text-xs text-slate-600 flex items-center justify-center min-h-[136px]">
@@ -1699,16 +1693,11 @@
 			{:else}
 			<div
 				data-section="live-portal-browser"
-				class="{wideBrowser ? 'xl:col-span-12 order-2 max-w-[1160px] mx-auto w-full' : 'xl:col-span-7 order-2'} bg-white border border-slate-200 rounded-lg overflow-hidden"
+				class="{wideBrowser ? 'xl:col-span-12 order-2 w-full' : 'xl:col-span-7 order-2'} bg-white border border-border rounded-xl overflow-hidden shadow-xs"
 			>
-				<div class="p-4 border-b border-slate-200 space-y-3">
+				<div class="px-4 py-3 border-b border-border space-y-2.5">
 					<div class="flex flex-wrap items-center justify-between gap-2">
-						<div>
-							<h2 class="text-base font-semibold text-slate-900">Live portal browser</h2>
-							<p class="text-xs text-slate-600">
-								Interact directly below for CAPTCHAs, slot picks, OTPs, and payment.
-							</p>
-						</div>
+						<h2 class="text-sm font-semibold text-slate-900">Live portal browser</h2>
 
 						<div class="flex flex-wrap items-center gap-2">
 							<button

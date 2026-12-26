@@ -34,13 +34,8 @@
 	);
 </script>
 
-<div class="rounded-lg border border-slate-200 bg-white p-4 space-y-3">
-	<div>
-		<h3 class="text-sm font-semibold text-slate-900">Application Workflow Progress</h3>
-		<p class="text-xs text-slate-600">
-			Update the application stage manually as you progress in your local browser tab.
-		</p>
-	</div>
+<div class="rounded-xl border border-border bg-card p-4 space-y-3 shadow-xs">
+	<h3 class="text-sm font-semibold text-foreground">Workflow Stage</h3>
 
 	{#if draft.pauseReason}
 		<div class="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900 flex items-center gap-2">
