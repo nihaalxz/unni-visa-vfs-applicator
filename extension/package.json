@@ -8,6 +8,7 @@
     "dev": "vite build --watch & vite build --config vite.content.config.ts --watch",
     "check": "svelte-check --tsconfig ./tsconfig.json && tsc --noEmit",
     "build": "node scripts/build-extension.mjs",
+    "build:dev": "node scripts/build-extension.mjs --mode development",
     "test": "node --test tests/*.test.mjs",
     "package": "node scripts/build-extension.mjs && node scripts/package-extension.mjs"
   },

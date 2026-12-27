@@ -8,28 +8,66 @@ const rootDir = resolve(__dirname, '..');
 const distDir = resolve(rootDir, 'dist');
 const npmCmd = process.platform === 'win32' ? 'npx.cmd' : 'npx';
 
+const modeArgIdx = process.argv.indexOf('--mode');
+const mode = modeArgIdx >= 0 && process.argv[modeArgIdx + 1] ? process.argv[modeArgIdx + 1] : 'production';
+
+function loadEnvFile(filePath) {
+  if (!existsSync(filePath)) return {};
+  const parsed = {};
+  const lines = readFileSync(filePath, 'utf8').split(/\r?\n/);
+  for (const raw of lines) {
+    const line = raw.trim();
+    if (!line || line.startsWith('#')) continue;
+    const eq = line.indexOf('=');
+    if (eq <= 0) continue;
+    const key = line.slice(0, eq).trim();
+    let val = line.slice(eq + 1).trim();
+    if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+      val = val.slice(1, -1);
+    }
+    parsed[key] = val;
+  }
+  return parsed;
+}
+
+const fileEnv = loadEnvFile(resolve(rootDir, `.env.${mode}`));
+const buildEnv = { ...process.env };
+for (const [k, v] of Object.entries(fileEnv)) {
+  if (!buildEnv[k]) {
+    buildEnv[k] = v;
+  }
+}
+
 function runVite(args) {
   execFileSync(npmCmd, ['vite', ...args], {
     cwd: rootDir,
     stdio: 'inherit',
+    env: buildEnv,
     shell: process.platform === 'win32'
   });
 }
 
 // 1. Build sidepanel, popup, and service-worker ES modules
-runVite(['build']);
+runVite(['build', '--mode', mode]);
 
 // 2. Build MV3 content script as self-contained IIFE (dist/content.js)
-runVite(['build', '--config', 'vite.content.config.ts']);
+runVite(['build', '--config', 'vite.content.config.ts', '--mode', mode]);
 
-// 3. Copy & parameterize manifest.json (append optional VITE_API_ORIGIN host permission)
+// 3. Copy & parameterize manifest.json
 const manifestPath = resolve(rootDir, 'manifest.json');
 const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
-const extraApiOrigin = process.env.VITE_API_BASE_URL?.trim();
-if (extraApiOrigin) {
+const configuredApiUrl = buildEnv.VITE_API_BASE_URL?.trim();
+
+if (configuredApiUrl) {
   try {
-    const parsed = new URL(extraApiOrigin);
+    const parsed = new URL(configuredApiUrl);
     const pattern = `${parsed.origin}/*`;
+    const isLocalOrigin = parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1';
+    if (mode === 'production' && !isLocalOrigin) {
+      manifest.host_permissions = manifest.host_permissions.filter(
+        (entry) => !entry.startsWith('http://localhost:') && !entry.startsWith('http://127.0.0.1:')
+      );
+    }
     if (!manifest.host_permissions.includes(pattern)) {
       manifest.host_permissions.unshift(pattern);
     }
@@ -55,4 +93,4 @@ for (const size of [16, 48, 128]) {
   }
 }
 
-console.log('Extension build complete -> dist/');
+console.log(`Extension build complete (${mode}) -> dist/ [API=${configuredApiUrl || 'default'}]`);
